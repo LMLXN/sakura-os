@@ -1,0 +1,158 @@
+export type UserId = 'A' | 'B';
+
+export interface UserProfile {
+  id: UserId;
+  name: string;
+  email: string;
+  initial: string;
+  badge: string;
+  avatarBg: string;
+  sessionExp?: number;
+}
+
+export interface AnniversaryConfig {
+  startDateTime: string;
+  nextTitle: string;
+  nextDate: string;
+}
+
+export interface MoodEntry {
+  emoji: string;
+  label: string;
+  updatedAt: number;
+}
+
+export interface WhisperItem {
+  id: string;
+  author: UserId;
+  content: string;
+  sealed: boolean;
+  opened: boolean;
+  openedAt: number | null;
+  receivedBy: UserId[];
+  createdAt: number;
+}
+
+export interface FoodItem {
+  id: string;
+  name: string;
+  createdBy: UserId;
+  createdAt: number;
+}
+
+export interface R2UsageSummary {
+  thumbBytes: number;
+  originalPhotoBytes: number;
+  videoBytes: number;
+  limitGb: number;
+}
+
+export type PushChannel = 'pushplus' | 'wecom';
+
+export interface PushPrefs {
+  whisper: boolean;
+  mood: boolean;
+  journal: boolean;
+  gallery: boolean;
+  bucket: boolean;
+}
+
+export interface PushConfig {
+  channel: PushChannel;
+  wechatEnabled: boolean;
+  fcmEnabled: boolean;
+  ntfyEnabled: boolean;
+  prefs: PushPrefs;
+}
+
+export interface BootstrapPayload {
+  user: UserProfile;
+  partner: UserProfile;
+  users: Record<UserId, UserProfile>;
+  isDevMock: boolean;
+  siteUrl: string;
+  r2BucketName: string;
+  anniversary: AnniversaryConfig;
+  moods: Record<UserId, MoodEntry>;
+  whispers: WhisperItem[];
+  whispersTotal: number;
+  foods: FoodItem[];
+  r2Usage: R2UsageSummary;
+  pushConfig: PushConfig;
+  momentsCount: number;
+}
+
+export interface MediaAttachment {
+  id: string;
+  mediaType: 'photo' | 'video';
+  title: string;
+  thumbUrl: string;
+  originalUrl: string;
+  thumbSizeBytes: number;
+  originalSizeBytes: number;
+  mimeType: string;
+}
+
+export interface MomentComment {
+  id: string;
+  author: UserId;
+  content: string;
+  createdAt: number;
+}
+
+export interface MomentItem {
+  id: string;
+  author: UserId;
+  content: string;
+  location: string;
+  media: MediaAttachment[];
+  likes: UserId[];
+  comments: MomentComment[];
+  createdAt: number;
+}
+
+export interface GalleryItem {
+  id: string;
+  author: UserId;
+  mediaType: 'photo' | 'video';
+  title: string;
+  location: string;
+  takenDate: string;
+  thumbUrl: string | null;
+  originalUrl: string;
+  downloadUrl: string;
+  thumbSizeBytes: number;
+  originalSizeBytes: number;
+  mimeType: string;
+  durationSec: number | null;
+  favorite: boolean;
+  showInGallery: boolean;
+  createdAt: number;
+}
+
+export interface TimelineItem {
+  id: string;
+  author: UserId;
+  eventDate: string;
+  monthGroup: string;
+  title: string;
+  description: string;
+  tag: string;
+  mediaId: string | null;
+  createdAt: number;
+}
+
+export type BucketCategory = '100件小事' | '探店打卡' | '旅行愿望';
+
+export interface BucketItem {
+  id: string;
+  category: BucketCategory;
+  title: string;
+  done: boolean;
+  doneDate: string | null;
+  mediaId: string | null;
+  createdBy: UserId;
+  createdAt: number;
+}
+
+export type AppId = 'journal' | 'gallery' | 'timeline' | 'bucket' | 'settings';

@@ -1,0 +1,499 @@
+import { useEffect, useState } from 'react';
+import { Heart, Loader2, MapPin, Send, Trash2, Upload, X } from 'lucide-react';
+import { apiFetch } from '../../lib/api';
+import { formatRelativeTime } from '../../lib/calendar';
+import { uploadPhotoToR2 } from '../../lib/mediaUpload';
+import { ErrorRetryCard, JournalSkeleton } from '../Skeletons';
+import type { MomentItem, R2UsageSummary, UserId, UserProfile } from '../../types';
+
+interface PendingPhoto {
+  id: string;
+  file: File;
+  previewUrl: string;
+}
+
+interface JournalAppProps {
+  currentUser: UserId;
+  users: Record<UserId, UserProfile>;
+  nowMs: number;
+  isDark: boolean;
+  onR2Update: (usage: R2UsageSummary) => void;
+  onMomentsCountChange: (count: number) => void;
+  showToast: (msg: string) => void;
+}
+
+export function JournalApp({
+  currentUser,
+  users,
+  nowMs,
+  isDark,
+  onR2Update,
+  onMomentsCountChange,
+  showToast
+}: JournalAppProps) {
+  const [moments, setMoments] = useState<MomentItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [text, setText] = useState('');
+  const [location, setLocation] = useState('');
+  const [pendingPhotos, setPendingPhotos] = useState<PendingPhoto[]>([]);
+  const [publishing, setPublishing] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState('');
+  const [uploadPercent, setUploadPercent] = useState(0);
+  const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+
+  const cardStyle = isDark
+    ? 'bg-white/6 border-pink-200/12 text-pink-50'
+    : 'bg-white/85 border-rose-100/90 text-slate-800 shadow-sm';
+  const muted = isDark ? 'text-pink-200/60' : 'text-slate-500';
+
+  const loadMoments = async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const data = await apiFetch<{ items: MomentItem[] }>('/api/moments');
+      setMoments(data.items);
+      onMomentsCountChange(data.items.length);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '加载碎碎念失败';
+      setLoadError(msg);
+      showToast(msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadMoments();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      pendingPhotos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
+    };
+  }, [pendingPhotos]);
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    const remain = Math.max(0, 9 - pendingPhotos.length);
+    const chosen = files.slice(0, remain).map((file) => ({
+      id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      file,
+      previewUrl: URL.createObjectURL(file)
+    }));
+    setPendingPhotos((prev) => [...prev, ...chosen]);
+    e.target.value = '';
+  };
+
+  const removePendingPhoto = (id: string) => {
+    setPendingPhotos((prev) => {
+      const target = prev.find((p) => p.id === id);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((p) => p.id !== id);
+    });
+  };
+
+  const handlePublish = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if ((!text.trim() && pendingPhotos.length === 0) || publishing) return;
+
+    setPublishing(true);
+    try {
+      const mediaIds: string[] = [];
+      let latestR2Usage: R2UsageSummary | null = null;
+
+      if (pendingPhotos.length > 0) {
+        for (let i = 0; i < pendingPhotos.length; i++) {
+          const item = pendingPhotos[i];
+          setUploadPercent(0);
+          setUploadStatus(`正在压缩并直传照片 (${i + 1}/${pendingPhotos.length})…`);
+          const uploaded = await uploadPhotoToR2(item.file, {
+            location: location.trim(),
+            showInGallery: true,
+            notifyPush: false,
+            onProgress: (pct) => setUploadPercent(pct)
+          });
+          mediaIds.push(uploaded.media.id);
+          latestR2Usage = uploaded.r2Usage;
+        }
+      }
+
+      setUploadStatus('正在保存碎碎念…');
+      const created = await apiFetch<MomentItem>('/api/moments', {
+        method: 'POST',
+        body: JSON.stringify({
+          content: text.trim(),
+          location: location.trim(),
+          mediaIds
+        })
+      });
+
+      setMoments((prev) => {
+        const next = [created, ...prev];
+        onMomentsCountChange(next.length);
+        return next;
+      });
+      if (latestR2Usage) {
+        onR2Update(latestR2Usage);
+      }
+
+      pendingPhotos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
+      setPendingPhotos([]);
+      setText('');
+      setLocation('');
+      setComposerOpen(false);
+      showToast(
+        mediaIds.length > 0
+          ? '碎碎念已保存，WebP 与原图已直传 R2'
+          : '碎碎念已发布并同步推送给 TA'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '发布失败，请稍后重试');
+    } finally {
+      setPublishing(false);
+      setUploadStatus('');
+      setUploadPercent(0);
+    }
+  };
+
+  const toggleLike = async (id: string) => {
+    try {
+      const res = await apiFetch<{ id: string; likes: UserId[] }>(`/api/moments/${id}/like`, {
+        method: 'POST'
+      });
+      setMoments((prev) => prev.map((m) => (m.id === id ? { ...m, likes: res.likes } : m)));
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '操作失败');
+    }
+  };
+
+  const handleAddComment = async (momentId: string) => {
+    const draft = (commentDrafts[momentId] || '').trim();
+    if (!draft) return;
+    try {
+      const comment = await apiFetch<{
+        id: string;
+        author: UserId;
+        content: string;
+        createdAt: number;
+      }>(`/api/moments/${momentId}/comments`, {
+        method: 'POST',
+        body: JSON.stringify({ content: draft })
+      });
+      setMoments((prev) =>
+        prev.map((m) =>
+          m.id === momentId ? { ...m, comments: [...m.comments, comment] } : m
+        )
+      );
+      setCommentDrafts((prev) => ({ ...prev, [momentId]: '' }));
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '回复失败');
+    }
+  };
+
+  const handleDeleteMoment = async (id: string) => {
+    try {
+      await apiFetch(`/api/moments/${id}`, { method: 'DELETE' });
+      setMoments((prev) => {
+        const next = prev.filter((m) => m.id !== id);
+        onMomentsCountChange(next.length);
+        return next;
+      });
+      showToast('已删除这条碎碎念');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '删除失败');
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className={`rounded-[22px] border p-4 ${cardStyle}`}>
+        {!composerOpen ? (
+          <button
+            type="button"
+            onClick={() => setComposerOpen(true)}
+            className="w-full flex items-center justify-between text-left group"
+          >
+            <div className="flex items-center gap-3">
+              <div
+                className={`w-9 h-9 rounded-full bg-gradient-to-br ${users[currentUser].avatarBg} text-white font-semibold text-sm flex items-center justify-center`}
+              >
+                {users[currentUser].initial}
+              </div>
+              <span className={`text-sm ${muted}`}>记下今天的小事、照片或心情…</span>
+            </div>
+            <span className="px-3.5 py-1.5 rounded-full bg-rose-500 text-white text-xs font-semibold group-active:scale-95 transition-transform">
+              写一条
+            </span>
+          </button>
+        ) : (
+          <form onSubmit={handlePublish} className="space-y-3 animate-fade-in">
+            <textarea
+              rows={3}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="记录此刻的想法或今天发生的日常…"
+              className={`w-full text-sm p-3 rounded-2xl border outline-none resize-none ${
+                isDark
+                  ? 'bg-black/25 border-pink-200/15 text-pink-50 placeholder:text-pink-200/40'
+                  : 'bg-rose-50/45 border-rose-200/80 text-slate-800'
+              }`}
+            />
+
+            {pendingPhotos.length > 0 && (
+              <div className="grid grid-cols-3 gap-2">
+                {pendingPhotos.map((p) => (
+                  <div key={p.id} className="relative aspect-square rounded-xl overflow-hidden">
+                    <img src={p.previewUrl} alt="preview" className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      disabled={publishing}
+                      onClick={() => removePendingPhoto(p.id)}
+                      className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/60 text-white flex items-center justify-center"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {uploadStatus && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs text-rose-500 font-medium">
+                  <span className="flex items-center gap-1.5">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>{uploadStatus}</span>
+                  </span>
+                  {uploadPercent > 0 && <span className="tabular-nums font-bold">{uploadPercent}%</span>}
+                </div>
+                {uploadPercent > 0 && (
+                  <div className={`w-full h-1.5 rounded-full overflow-hidden ${isDark ? 'bg-white/10' : 'bg-rose-100'}`}>
+                    <div
+                      style={{ width: `${uploadPercent}%` }}
+                      className="h-full rounded-full bg-gradient-to-r from-rose-500 to-pink-400 transition-all duration-150"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <label className="px-3 py-1.5 rounded-full bg-rose-500/12 text-rose-500 text-xs font-medium cursor-pointer flex items-center gap-1.5 hover:bg-rose-500/20">
+                  <Upload className="w-3.5 h-3.5" />
+                  添加本地照片
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    disabled={publishing}
+                    onChange={handleFileChange}
+                    className="hidden"
+                  />
+                </label>
+                <div className="relative">
+                  <MapPin className={`w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 ${muted}`} />
+                  <input
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
+                    placeholder="添加地点"
+                    maxLength={80}
+                    className={`pl-7 pr-3 py-1.5 w-32 text-xs rounded-full border outline-none ${
+                      isDark
+                        ? 'bg-black/20 border-pink-200/15 text-pink-50'
+                        : 'bg-white border-rose-200 text-slate-700'
+                    }`}
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={publishing}
+                  onClick={() => setComposerOpen(false)}
+                  className={`px-3 py-1.5 rounded-full text-xs ${muted}`}
+                >
+                  取消
+                </button>
+                <button
+                  type="submit"
+                  disabled={publishing || (!text.trim() && pendingPhotos.length === 0)}
+                  className="px-4 py-1.5 rounded-full bg-gradient-to-r from-rose-500 to-pink-500 text-white text-xs font-semibold active:scale-95 transition-transform disabled:opacity-60"
+                >
+                  {publishing ? '上传发布中…' : '发布动态'}
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+      </div>
+
+      {loading ? (
+        <JournalSkeleton isDark={isDark} />
+      ) : loadError ? (
+        <ErrorRetryCard message={loadError} onRetry={() => void loadMoments()} isDark={isDark} />
+      ) : moments.length === 0 ? (
+        <div className={`rounded-[22px] border p-8 text-center text-xs ${cardStyle} ${muted}`}>
+          这里还没有碎碎念，点击上方「写一条」记录你们的第一个日常吧 🌸
+        </div>
+      ) : (
+        moments.map((m) => {
+          const user = users[m.author];
+          const liked = m.likes.includes(currentUser);
+          return (
+            <article key={m.id} className={`rounded-[22px] border p-4 space-y-3 ${cardStyle}`}>
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className={`w-9 h-9 rounded-full bg-gradient-to-br ${user.avatarBg} text-white font-semibold text-sm flex items-center justify-center`}
+                  >
+                    {user.initial}
+                  </div>
+                  <div>
+                    <div className="text-sm font-bold">{user.name}</div>
+                    <div className={`text-[11px] flex items-center gap-1.5 ${muted}`}>
+                      <span>{formatRelativeTime(m.createdAt, nowMs)}</span>
+                      {m.location && (
+                        <>
+                          <span>·</span>
+                          <span className="flex items-center gap-0.5">
+                            <MapPin className="w-3 h-3" />
+                            {m.location}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                {m.author === currentUser && (
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteMoment(m.id)}
+                    className={`p-1.5 rounded-full opacity-55 hover:opacity-100 hover:text-rose-500 transition ${muted}`}
+                    title="删除碎碎念"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <p className="text-[13.5px] leading-relaxed whitespace-pre-wrap">{m.content}</p>
+
+              {m.media.length > 0 && (
+                <div className={`grid gap-2 ${m.media.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
+                  {m.media.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setLightboxUrl(p.originalUrl)}
+                      className={`rounded-2xl overflow-hidden text-left ${
+                        m.media.length === 1 ? 'aspect-[16/10]' : 'aspect-[4/3]'
+                      }`}
+                    >
+                      <img
+                        src={p.thumbUrl}
+                        alt={p.title || 'moment'}
+                        loading="lazy"
+                        decoding="async"
+                        className="w-full h-full object-cover hover:scale-[1.02] transition-transform"
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex items-center justify-between pt-1">
+                <button
+                  type="button"
+                  onClick={() => void toggleLike(m.id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all active:scale-90 ${
+                    liked
+                      ? 'bg-rose-500/15 text-rose-500'
+                      : isDark
+                        ? 'bg-white/6 text-pink-200/70'
+                        : 'bg-rose-50 text-slate-600'
+                  }`}
+                >
+                  <Heart className={`w-3.5 h-3.5 ${liked ? 'fill-rose-500 text-rose-500' : ''}`} />
+                  <span className="tabular-nums">{m.likes.length || '喜欢'}</span>
+                </button>
+                <span className={`text-[11px] ${muted}`}>{m.comments.length} 条回复</span>
+              </div>
+
+              {m.comments.length > 0 && (
+                <div
+                  className={`rounded-2xl p-3 space-y-2 ${isDark ? 'bg-black/20' : 'bg-rose-50/55'}`}
+                >
+                  {m.comments.map((c) => (
+                    <div key={c.id} className="text-xs flex items-baseline justify-between gap-2">
+                      <div>
+                        <span className="font-semibold text-rose-500 mr-1.5">
+                          {users[c.author].name}：
+                        </span>
+                        <span>{c.content}</span>
+                      </div>
+                      <span className={`text-[10px] shrink-0 ${muted}`}>
+                        {formatRelativeTime(c.createdAt, nowMs)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex items-center gap-2">
+                <input
+                  value={commentDrafts[m.id] || ''}
+                  onChange={(e) =>
+                    setCommentDrafts((prev) => ({ ...prev, [m.id]: e.target.value }))
+                  }
+                  onKeyDown={(e) => e.key === 'Enter' && void handleAddComment(m.id)}
+                  placeholder="回复一句…"
+                  className={`flex-1 text-xs px-3.5 py-2 rounded-full border outline-none ${
+                    isDark
+                      ? 'bg-black/20 border-pink-200/15 text-pink-50 placeholder:text-pink-200/35'
+                      : 'bg-white border-rose-100 text-slate-800'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleAddComment(m.id)}
+                  className="p-2 rounded-full bg-rose-500 text-white active:scale-90 transition-transform"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </article>
+          );
+        })
+      )}
+
+      {/* 原图全屏毛玻璃预览 */}
+      {lightboxUrl && (
+        <div
+          onClick={() => setLightboxUrl(null)}
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xl flex items-center justify-center p-4 animate-fade-in"
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxUrl(null)}
+            className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center"
+          >
+            <X className="w-4 h-4" />
+          </button>
+          <img
+            src={lightboxUrl}
+            alt="original"
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[85vh] rounded-2xl object-contain shadow-2xl"
+          />
+        </div>
+      )}
+    </div>
+  );
+}

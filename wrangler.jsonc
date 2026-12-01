@@ -1,0 +1,45 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sakura-os",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": false,
+  "routes": [
+    {
+      "pattern": "weiwei-lm-space.de5.net",
+      "custom_domain": true
+    }
+  ],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "sakura-os-db",
+      "database_id": "825b69a8-5531-4306-a990-2af884319cf9",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MEDIA_BUCKET",
+      "bucket_name": "sakura-os-media"
+    }
+  ],
+  "vars": {
+    "USER_A_EMAIL": "2141514405@qq.com",
+    "USER_A_NAME": "苇苇",
+    "USER_B_EMAIL": "2570099643@qq.com",
+    "USER_B_NAME": "LM",
+    "CF_ACCESS_TEAM_DOMAIN": "https://rapid-firefly-5639.cloudflareaccess.com",
+    "CF_ACCESS_AUD": "5b5d4933836185d85e8a1f1069361d10f93ec8dbcf3a22d532db8e018e8777e9",
+    "R2_ACCOUNT_ID": "efac920dacee19d619ca472826163c0b",
+    "R2_BUCKET_NAME": "sakura-os-media",
+    "R2_LIMIT_GB": "10",
+    "SITE_URL": "https://weiwei-lm-space.de5.net"
+  }
+}

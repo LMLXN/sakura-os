@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="sakura_accent">#F43F5E</color>
+    <color name="sakura_bg_light">#FFF9FB</color>
+    <color name="sakura_bg_dark">#180C15</color>
+</resources>
