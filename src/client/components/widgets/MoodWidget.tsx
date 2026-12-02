@@ -110,7 +110,7 @@ export function MoodWidget({
         <span className={`text-[10px] ${mutedText}`}>点自己切换</span>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 my-2">
+      <div className={`grid grid-cols-2 my-auto ${isDesktopLayout ? 'gap-3 pt-2' : 'gap-1.5 pt-2'}`}>
         {(['A', 'B'] as UserId[]).map((uid) => {
           const user = users[uid];
           const mood = moods[uid];
@@ -126,7 +126,9 @@ export function MoodWidget({
                   onHint(`${user.name}的心情由 TA 自己更新哦`);
                 }
               }}
-              className={`flex flex-col items-center p-1.5 rounded-2xl transition-all ${
+              className={`flex flex-col items-center rounded-2xl transition-all ${
+                isDesktopLayout ? 'px-2.5 py-3' : 'px-1.5 py-2'
+              } ${
                 isMe
                   ? isDark
                     ? 'bg-pink-500/15 ring-1 ring-pink-400/40 active:scale-95 cursor-pointer'
@@ -134,28 +136,43 @@ export function MoodWidget({
                   : 'opacity-90 cursor-default'
               }`}
             >
+              <span
+                className={`${
+                  isDesktopLayout ? 'text-sm' : 'text-xs'
+                } font-bold tracking-wide mb-2 truncate max-w-full ${strongText}`}
+              >
+                {user.name}
+              </span>
               <div className="relative">
                 {isMe && (
                   <span className="absolute -inset-1 rounded-full bg-rose-400/35 animate-ping-slow" />
                 )}
                 <UserAvatar
                   user={user}
-                  className="relative w-10 h-10 shadow-sm"
-                  textClassName="text-white font-semibold text-sm"
+                  className={`relative shadow-md border-2 ${
+                    isDark ? 'border-pink-200/30' : 'border-white/90'
+                  } ${isDesktopLayout ? 'w-16 h-16' : 'w-12 h-12'}`}
+                  textClassName={`text-white font-semibold ${
+                    isDesktopLayout ? 'text-xl' : 'text-base'
+                  }`}
                 />
                 <span
-                  className={`absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full flex items-center justify-center text-[10px] shadow ${
-                    isDark ? 'bg-[#2A1523]' : 'bg-white'
-                  }`}
+                  className={`absolute -bottom-0.5 -right-0.5 rounded-full flex items-center justify-center shadow ${
+                    isDesktopLayout ? 'w-6 h-6 text-xs' : 'w-5 h-5 text-[11px]'
+                  } ${isDark ? 'bg-[#2A1523]' : 'bg-white'}`}
                 >
                   {mood.emoji}
                 </span>
               </div>
-              <span className={`text-[11px] font-semibold mt-1.5 truncate max-w-full ${strongText}`}>
+              <span
+                className={`${
+                  isDesktopLayout ? 'text-xs' : 'text-[11px]'
+                } font-semibold mt-2 truncate max-w-full ${strongText}`}
+              >
                 {mood.label}
               </span>
-              <span className={`text-[9px] truncate max-w-full ${mutedText}`}>
-                {user.name} · {formatRelativeTime(mood.updatedAt, nowMs)}
+              <span className={`text-[10px] mt-0.5 tabular-nums truncate max-w-full ${mutedText}`}>
+                {formatRelativeTime(mood.updatedAt, nowMs)}
               </span>
             </button>
           );
