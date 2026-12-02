@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 interface LiquidSakuraBackgroundProps {
   isDark: boolean;
@@ -18,9 +18,9 @@ interface TrailPoint {
   strength: number;
 }
 
-type ParticleKind = 'sand' | 'sequin' | 'star';
+type ParticleKind = 'dust' | 'sequin';
 
-interface QuicksandParticle {
+interface ViscousParticle {
   kind: ParticleKind;
   x: number;
   y: number;
@@ -35,14 +35,14 @@ interface QuicksandParticle {
   spinSpeed: number;
   depth: number;
   toneIndex: number;
+  shapeIndex: number;
   baseAlpha: number;
 }
 
 const MAX_TRAIL = 10;
 const MAX_RIPPLES = 6;
-const PARTICLE_TOTAL = 115;
-const SAND_COUNT = 75;
-const SEQUIN_COUNT = 28;
+const PARTICLE_TOTAL = 46;
+const DUST_COUNT = 24;
 
 const VERTEX_SHADER = `
 attribute vec2 aPosition;
@@ -52,7 +52,7 @@ void main() {
 `;
 
 const FRAGMENT_SHADER = `
-precision highp float;
+precision mediump float;
 
 uniform vec2 uResolution;
 uniform float uTime;
@@ -69,11 +69,6 @@ float hash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
 }
 
-vec2 hash2(vec2 p) {
-  p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
-  return fract(sin(p) * 43758.5453);
-}
-
 float noise(vec2 p) {
   vec2 i = floor(p);
   vec2 f = fract(p);
@@ -85,47 +80,16 @@ float noise(vec2 p) {
   );
 }
 
-float fbm(vec2 p) {
+float fbm3(vec2 p) {
   float value = 0.0;
-  float amp = 0.5;
+  float amp = 0.52;
   mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < 3; i++) {
     value += amp * noise(p);
     p = rot * p * 2.02 + vec2(1.7, 9.2);
-    amp *= 0.5;
+    amp *= 0.48;
   }
   return value;
-}
-
-float liquidField(vec2 coord, float t, float shakeAmt) {
-  vec2 shakeSwirl = vec2(
-    sin(coord.y * 4.5 + t * 4.2),
-    cos(coord.x * 4.5 - t * 3.8)
-  ) * shakeAmt * 0.22;
-
-  vec2 q = vec2(
-    fbm(coord + vec2(0.0, 0.0) + t * 0.14 + shakeSwirl),
-    fbm(coord + vec2(5.2, 1.3) - t * 0.11 - shakeSwirl)
-  );
-  vec2 r = vec2(
-    fbm(coord + 2.4 * q + vec2(1.7, 9.2) + t * 0.18),
-    fbm(coord + 2.4 * q + vec2(8.3, 2.8) - t * 0.14)
-  );
-  return fbm(coord + 1.9 * r);
-}
-
-float micaGlint(vec2 uv, float scale, vec2 drift, float timeVal, float tiltMag, float shakeVal) {
-  vec2 st = uv * scale + drift;
-  vec2 id = floor(st);
-  vec2 gv = fract(st) - 0.5;
-  vec2 rnd = hash2(id);
-  vec2 offset = (rnd - 0.5) * 0.58;
-  float dist = length(gv - offset);
-
-  float phase = rnd.x * 6.28318 + timeVal * (2.2 + rnd.y * 3.8) + dot(uTilt, rnd - 0.5) * 8.5 + shakeVal * 6.0;
-  float sparkle = pow(max(0.0, sin(phase)), 12.0);
-  float core = smoothstep(0.22, 0.015, dist);
-  return core * sparkle * step(0.42, rnd.y);
 }
 
 void main() {
@@ -142,9 +106,9 @@ void main() {
       vec2 tpNorm = (tp.xy - 0.5) * vec2(aspect, 1.0);
       vec2 diff = p - tpNorm;
       float d = length(diff);
-      float influence = exp(-d * 4.8) * tp.z;
-      vec2 swirl = vec2(-diff.y, diff.x) * 0.8 + diff * 0.35;
-      interactUv += swirl * influence * 0.42;
+      float influence = exp(-d * 4.5) * tp.z;
+      vec2 swirl = vec2(-diff.y, diff.x) * 0.75 + diff * 0.3;
+      interactUv += swirl * influence * 0.34;
     }
   }
 
@@ -155,68 +119,65 @@ void main() {
       vec2 diff = p - rpNorm;
       float d = length(diff);
       float progress = rp.z;
-      float radius = progress * 0.72;
+      float radius = progress * 0.68;
       float ring = exp(-pow((d - radius) * 28.0, 2.0)) * (1.0 - progress);
-      float innerRing = exp(-pow((d - radius * 0.62) * 34.0, 2.0)) * (1.0 - progress) * 0.6;
+      float innerRing = exp(-pow((d - radius * 0.62) * 34.0, 2.0)) * (1.0 - progress) * 0.55;
       vec2 dir = diff / max(d, 0.001);
-      interactUv += dir * (ring + innerRing) * 0.055;
-      rippleGlow += (ring * 0.45 + innerRing * 0.25);
+      interactUv += dir * (ring + innerRing) * 0.042;
+      rippleGlow += (ring * 0.32 + innerRing * 0.18);
     }
   }
 
-  float t = uTime * 0.48;
-  float shakeAmt = clamp(uShake, 0.0, 1.6);
-  vec2 baseCoord = p * 1.75 + uFlowOffset + uTilt * 0.36 + interactUv * 2.1;
+  float t = uTime * 0.24;
+  float shakeAmt = clamp(uShake, 0.0, 0.8);
+  vec2 shakeSwirl = vec2(
+    sin(p.y * 3.4 + t * 2.6),
+    cos(p.x * 3.4 - t * 2.3)
+  ) * shakeAmt * 0.16;
 
-  float f = liquidField(baseCoord, t, shakeAmt);
-  float eps = 0.032;
-  float fx = liquidField(baseCoord + vec2(eps, 0.0), t, shakeAmt);
-  float fy = liquidField(baseCoord + vec2(0.0, eps), t, shakeAmt);
-  vec2 waveGrad = vec2(fx - f, fy - f) / eps;
+  vec2 baseCoord = p * 1.32 + uFlowOffset + uTilt * 0.22 + interactUv * 1.5;
+  vec2 q = vec2(
+    fbm3(baseCoord + t * 0.08 + shakeSwirl),
+    fbm3(baseCoord + vec2(4.6, 1.8) - t * 0.06 - shakeSwirl)
+  );
+  vec2 r = vec2(
+    fbm3(baseCoord + 1.85 * q + vec2(1.7, 8.4) + t * 0.09),
+    fbm3(baseCoord + 1.85 * q + vec2(7.8, 2.6) - t * 0.07)
+  );
+  float f = fbm3(baseCoord + 1.45 * r);
 
-  // Fine pearlescent quicksand ripple striations flowing along wave gradient
-  float sandFlow = fbm(baseCoord * 2.35 + waveGrad * 0.28 + uFlowOffset * 0.45 + t * 0.22);
-  float waveBand = sin((f * 7.5 + sandFlow * 4.0) - t * 1.4) * 0.5 + 0.5;
+  // Analytical satin silk highlight across thick viscous folds
+  vec2 flowVec = normalize(r - q + vec2(0.001));
+  vec2 lightDir = normalize(vec2(-0.5, 0.7) + uTilt * 0.45);
+  float directional = pow(max(0.0, dot(flowVec, lightDir)), 2.2);
+  float foldSheen = smoothstep(0.45, 0.92, f) * 0.35 + directional * 0.42;
 
-  // Specular highlights along liquid crests driven by phone tilt
-  vec2 lightDir = normalize(vec2(-0.55, 0.72) + uTilt * 0.65);
-  float ridgeSpec = pow(max(0.0, dot(normalize(waveGrad + vec2(0.001)), lightDir)), 3.2);
-  float silkCrest = smoothstep(0.55, 0.96, f) * 0.45 + ridgeSpec * (0.28 + shakeAmt * 0.16);
+  // Light mode: darker muted dusty-rose / velvet sakura backdrop so frosted white UI pops cleanly
+  vec3 lightDeep = vec3(0.755, 0.545, 0.655);
+  vec3 lightMid = vec3(0.845, 0.655, 0.750);
+  vec3 lightWarm = vec3(0.895, 0.735, 0.805);
+  vec3 lightSheen = vec3(0.950, 0.845, 0.895);
 
-  // Light mode: pearlescent sakura quicksand & rose-gold champagne palette
-  vec3 lightBase = vec3(0.996, 0.945, 0.968);
-  vec3 lightRose = vec3(0.992, 0.835, 0.906);
-  vec3 lightBlush = vec3(0.965, 0.695, 0.832);
-  vec3 lightGold = vec3(0.998, 0.915, 0.865);
+  vec3 lightCol = mix(lightDeep, lightMid, smoothstep(0.18, 0.64, f));
+  lightCol = mix(lightCol, lightWarm, smoothstep(0.32, 0.85, q.x) * 0.58);
+  lightCol = mix(lightCol, lightSheen, clamp(foldSheen * 0.52, 0.0, 0.65));
+  lightCol += vec3(0.96, 0.88, 0.92) * (rippleGlow * 0.14);
 
-  vec3 lightCol = mix(lightBase, lightRose, smoothstep(0.18, 0.68, f));
-  lightCol = mix(lightCol, lightBlush, smoothstep(0.46, 0.92, sandFlow) * 0.62);
-  lightCol = mix(lightCol, lightGold, waveBand * 0.24 + silkCrest * 0.45);
-  lightCol += vec3(1.0, 0.96, 0.98) * (silkCrest * 0.24 + rippleGlow * 0.22);
+  // Dark mode: deep velvet plum / wine-rose syrup
+  vec3 darkDeep = vec3(0.062, 0.025, 0.055);
+  vec3 darkMid = vec3(0.145, 0.052, 0.122);
+  vec3 darkWarm = vec3(0.245, 0.085, 0.190);
+  vec3 darkSheen = vec3(0.415, 0.185, 0.300);
 
-  // Dark mode: velvet plum quicksand with rose-gold & champagne shimmer
-  vec3 darkBase = vec3(0.086, 0.043, 0.075);
-  vec3 darkPlum = vec3(0.195, 0.078, 0.165);
-  vec3 darkMagenta = vec3(0.355, 0.118, 0.255);
-  vec3 darkChampagne = vec3(0.585, 0.295, 0.415);
-
-  vec3 darkCol = mix(darkBase, darkPlum, smoothstep(0.20, 0.72, f));
-  darkCol = mix(darkCol, darkMagenta, smoothstep(0.44, 0.90, sandFlow) * 0.66);
-  darkCol = mix(darkCol, darkChampagne, waveBand * 0.20 + silkCrest * 0.48);
-  darkCol += vec3(0.98, 0.72, 0.85) * (silkCrest * 0.20 + rippleGlow * 0.24);
+  vec3 darkCol = mix(darkDeep, darkMid, smoothstep(0.18, 0.66, f));
+  darkCol = mix(darkCol, darkWarm, smoothstep(0.30, 0.86, q.x) * 0.62);
+  darkCol = mix(darkCol, darkSheen, clamp(foldSheen * 0.56, 0.0, 0.68));
+  darkCol += vec3(0.88, 0.52, 0.70) * (rippleGlow * 0.16);
 
   vec3 color = mix(lightCol, darkCol, uDark);
 
-  // GPU micro-mica cellular sparkle glint inside the quicksand stream
-  float tiltMag = length(uTilt);
-  float mica1 = micaGlint(p, 26.0, uFlowOffset * 1.45 + waveGrad * 0.18, uTime, tiltMag, shakeAmt);
-  float mica2 = micaGlint(p, 44.0, uFlowOffset * 1.95 - waveGrad * 0.12 + vec2(3.7, 1.9), uTime * 1.25, tiltMag, shakeAmt);
-  float micaTotal = mica1 * 0.75 + mica2 * 0.55;
-  vec3 micaColor = mix(vec3(1.0, 0.95, 0.90), vec3(1.0, 0.84, 0.94), uDark);
-  color += micaColor * micaTotal * mix(0.26, 0.42, uDark) * (1.0 + tiltMag * 0.35 + shakeAmt * 0.45);
-
-  // Subtle corner vignette / sheen
-  float vignette = 1.0 - dot(p * 0.52, p * 0.52) * 0.18;
+  // Soft depth vignette around screen edges
+  float vignette = 1.0 - dot(p * 0.5, p * 0.5) * 0.22;
   color *= vignette;
 
   gl_FragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
@@ -253,53 +214,35 @@ function createProgram(gl: WebGLRenderingContext, vsSrc: string, fsSrc: string):
   return program;
 }
 
-function createParticles(width: number, height: number): QuicksandParticle[] {
-  const particles: QuicksandParticle[] = [];
+function createParticles(width: number, height: number): ViscousParticle[] {
+  const particles: ViscousParticle[] = [];
   for (let i = 0; i < PARTICLE_TOTAL; i++) {
-    let kind: ParticleKind = 'sand';
-    if (i >= SAND_COUNT + SEQUIN_COUNT) {
-      kind = 'star';
-    } else if (i >= SAND_COUNT) {
-      kind = 'sequin';
-    }
-
+    const kind: ParticleKind = i < DUST_COUNT ? 'dust' : 'sequin';
     const size =
-      kind === 'sand'
-        ? 0.9 + Math.random() * 1.45
-        : kind === 'sequin'
-          ? 2.6 + Math.random() * 2.4
-          : 2.2 + Math.random() * 2.1;
+      kind === 'dust'
+        ? 0.9 + Math.random() * 0.7
+        : 2.4 + Math.random() * 1.8;
 
     particles.push({
       kind,
       x: Math.random() * width,
       y: Math.random() * height,
-      vx: (Math.random() - 0.5) * (kind === 'sand' ? 14 : 10),
-      vy: (Math.random() - 0.5) * (kind === 'sand' ? 14 : 10),
+      vx: 0,
+      vy: 0,
       size,
       phase: Math.random() * Math.PI * 2,
-      twinkleSpeed: kind === 'sand' ? 1.8 + Math.random() * 3.0 : 1.3 + Math.random() * 2.2,
+      twinkleSpeed: 0.65 + Math.random() * 1.15,
       flipPhase: Math.random() * Math.PI * 2,
-      flipSpeed: 2.2 + Math.random() * 3.6,
+      flipSpeed: 0.45 + Math.random() * 0.6,
       spinAngle: Math.random() * Math.PI * 2,
-      spinSpeed: (Math.random() - 0.5) * 2.2,
-      depth: kind === 'sand' ? 0.55 + Math.random() * 0.75 : kind === 'sequin' ? 0.95 + Math.random() * 0.85 : 0.7 + Math.random() * 0.6,
+      spinSpeed: (Math.random() - 0.5) * 0.75,
+      depth: kind === 'dust' ? 0.45 + Math.random() * 0.55 : 0.75 + Math.random() * 0.75,
       toneIndex: Math.floor(Math.random() * 4),
-      baseAlpha: kind === 'sand' ? 0.42 + Math.random() * 0.38 : kind === 'sequin' ? 0.55 + Math.random() * 0.38 : 0.45 + Math.random() * 0.4,
+      shapeIndex: Math.floor(Math.random() * 3),
+      baseAlpha: kind === 'dust' ? 0.16 + Math.random() * 0.24 : 0.16 + Math.random() * 0.16
     });
   }
   return particles;
-}
-
-function drawFourPointStar(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
-  ctx.beginPath();
-  ctx.moveTo(x, y - r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
-  ctx.quadraticCurveTo(x, y, x, y + r);
-  ctx.quadraticCurveTo(x, y, x - r, y);
-  ctx.quadraticCurveTo(x, y, x, y - r);
-  ctx.closePath();
-  ctx.fill();
 }
 
 function clamp(val: number, min: number, max: number): number {
@@ -311,6 +254,12 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
   const fxCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const isDarkRef = useRef(isDark);
   isDarkRef.current = isDark;
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => setMounted(true));
+    return () => cancelAnimationFrame(raf);
+  }, []);
 
   useEffect(() => {
     const glCanvas = glCanvasRef.current;
@@ -322,7 +271,6 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
 
     const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
-    // Setup WebGL context with graceful fallback
     let gl: WebGLRenderingContext | null = null;
     let program: WebGLProgram | null = null;
     try {
@@ -331,7 +279,7 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
         antialias: false,
         depth: false,
         stencil: false,
-        powerPreference: 'low-power',
+        powerPreference: 'low-power'
       });
       if (gl) {
         program = createProgram(gl, VERTEX_SHADER, FRAGMENT_SHADER);
@@ -367,9 +315,9 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
 
     let width = window.innerWidth || 1;
     let height = window.innerHeight || 1;
-    let glDpr = Math.min(window.devicePixelRatio || 1, 1.5);
-    let fxDpr = Math.min(window.devicePixelRatio || 1, 2);
-    let particles = createParticles(width, height);
+    let glDpr = 0.65;
+    let fxDpr = 1;
+    const particles = createParticles(width, height);
     let downgraded = false;
 
     const resize = () => {
@@ -378,9 +326,16 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
       width = window.innerWidth || 1;
       height = window.innerHeight || 1;
 
-      const scaleGl = downgraded ? 0.65 : 1;
-      glDpr = Math.min(window.devicePixelRatio || 1, 1.5) * scaleGl;
-      fxDpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = window.devicePixelRatio || 1;
+      const isMobile =
+        width < 768 || (window.matchMedia?.('(pointer: coarse)').matches ?? false);
+
+      glDpr = downgraded
+        ? 0.48
+        : isMobile
+          ? Math.min(Math.min(dpr, 1.0) * 0.65, 0.72)
+          : Math.min(dpr * 0.75, 0.9);
+      fxDpr = Math.min(dpr, 1.5);
 
       glCanvas.width = Math.max(1, Math.floor(width * glDpr));
       glCanvas.height = Math.max(1, Math.floor(height * glDpr));
@@ -403,19 +358,20 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
     };
     resize();
 
-    // Physical tilt, flow & shake state
+    // Viscous physical tilt, inertia & shake state
     let targetTiltX = 0;
     let targetTiltY = 0;
     let smoothTiltX = 0;
     let smoothTiltY = 0;
     let baseBeta: number | null = null;
     let lastOrientationTs = 0;
+    let flowVelX = 0;
+    let flowVelY = 0;
     let flowX = 0;
     let flowY = 0;
     let shakeEnergy = 0;
     let darkBlend = isDarkRef.current ? 1 : 0;
 
-    // Last linear gravity fallback sample for shake detection when acceleration lacks data
     let lastGravityX = 0;
     let lastGravityY = 0;
     let lastGravityZ = 0;
@@ -454,13 +410,12 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
       lastOrientationTs = performance.now();
 
       if (baseBeta === null) {
-        // Clamp neutral holding angle so flat/vertical starts both tilt naturally
         baseBeta = clamp(ev.beta, 20, 62);
       }
 
-      // No baseGamma erosion: keep neutral roll fixed at 0° for true physical tilt
-      const rawGamma = clamp(ev.gamma / 18, -1.35, 1.35);
-      const rawBeta = clamp((ev.beta - (baseBeta ?? 42)) / 20, -1.35, 1.35);
+      // True physical roll without self-zeroing erosion
+      const rawGamma = clamp(ev.gamma / 24, -1.15, 1.15);
+      const rawBeta = clamp((ev.beta - (baseBeta ?? 42)) / 26, -1.15, 1.15);
 
       const angle = window.screen?.orientation?.angle ?? 0;
       let dx = rawGamma;
@@ -473,29 +428,31 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
         dy = rawGamma;
       }
 
-      targetTiltX = clamp(dx, -1.35, 1.35);
-      targetTiltY = clamp(dy, -1.35, 1.35);
+      targetTiltX = clamp(dx, -1.15, 1.15);
+      targetTiltY = clamp(dy, -1.15, 1.15);
     };
 
     const handleDeviceMotion = (ev: DeviceMotionEvent) => {
       const now = performance.now();
 
-      // Shake turbulence detection via linear acceleration (or high-pass delta on gravity)
       const acc = ev.acceleration;
       if (acc && acc.x !== null && acc.y !== null && acc.z !== null) {
         const mag = Math.hypot(acc.x, acc.y, acc.z);
-        if (mag > 4.5) {
-          shakeEnergy = Math.min(1.6, shakeEnergy + (mag - 4.5) * 0.085);
+        if (mag > 6.0) {
+          shakeEnergy = Math.min(0.8, shakeEnergy + (mag - 6.0) * 0.045);
         }
       }
 
-      // Gravity fallback if deviceorientation is unavailable or stale
       const grav = ev.accelerationIncludingGravity;
       if (grav && grav.x !== null && grav.y !== null && grav.z !== null) {
         if (hasGravitySample && (!acc || acc.x === null)) {
-          const delta = Math.hypot(grav.x - lastGravityX, grav.y - lastGravityY, grav.z - lastGravityZ);
-          if (delta > 4.5) {
-            shakeEnergy = Math.min(1.6, shakeEnergy + (delta - 4.5) * 0.07);
+          const delta = Math.hypot(
+            grav.x - lastGravityX,
+            grav.y - lastGravityY,
+            grav.z - lastGravityZ
+          );
+          if (delta > 6.0) {
+            shakeEnergy = Math.min(0.8, shakeEnergy + (delta - 6.0) * 0.04);
           }
         }
         lastGravityX = grav.x;
@@ -504,8 +461,8 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
         hasGravitySample = true;
 
         if (now - lastOrientationTs > 350) {
-          const gx = clamp(-grav.x / 5.5, -1.35, 1.35);
-          const gy = clamp((grav.y - 4.5) / 5.5, -1.35, 1.35);
+          const gx = clamp(-grav.x / 6.5, -1.15, 1.15);
+          const gy = clamp((grav.y - 4.5) / 6.5, -1.15, 1.15);
           const angle = window.screen?.orientation?.angle ?? 0;
           if (angle === 90) {
             targetTiltX = gy;
@@ -529,12 +486,12 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
       if (hasPointer) {
         const vx = nx - lastPointerX;
         const vy = ny - lastPointerY;
-        const speed = Math.min(Math.hypot(vx, vy) * 24, 1.2);
+        const speed = Math.min(Math.hypot(vx, vy) * 20, 1.0);
         if (speed > 0.015) {
           trails.unshift({ x: nx, y: ny, bornAt: performance.now(), strength: speed });
           if (trails.length > MAX_TRAIL) trails.pop();
-          pointerStirX += vx * 22;
-          pointerStirY += -vy * 22;
+          pointerStirX += vx * 16;
+          pointerStirY += -vy * 16;
         }
       }
       lastPointerX = nx;
@@ -550,14 +507,14 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
         x: ev.clientX / Math.max(width, 1),
         y: ev.clientY / Math.max(height, 1),
         bornAt: now,
-        maxRadius: Math.min(width, height) * 0.24 + 90,
+        maxRadius: Math.min(width, height) * 0.22 + 80
       });
       if (ripples.length > MAX_RIPPLES) ripples.pop();
 
       if (ev.pointerType === 'touch') {
         const nx = ev.clientX / Math.max(width, 1);
         const ny = 1 - ev.clientY / Math.max(height, 1);
-        trails.unshift({ x: nx, y: ny, bornAt: now, strength: 0.75 });
+        trails.unshift({ x: nx, y: ny, bornAt: now, strength: 0.65 });
         if (trails.length > MAX_TRAIL) trails.pop();
       }
     };
@@ -582,13 +539,13 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
       const dark = isDarkRef.current;
       const grad = fxCtx.createLinearGradient(0, 0, width, height);
       if (dark) {
-        grad.addColorStop(0, '#160b13');
-        grad.addColorStop(0.5, '#2b1224');
-        grad.addColorStop(1, '#120810');
+        grad.addColorStop(0, '#120710');
+        grad.addColorStop(0.5, '#1F0B1A');
+        grad.addColorStop(1, '#140811');
       } else {
-        grad.addColorStop(0, '#fef1f6');
-        grad.addColorStop(0.5, '#fce1ec');
-        grad.addColorStop(1, '#fdf6f9');
+        grad.addColorStop(0, '#D9A9BF');
+        grad.addColorStop(0.5, '#E4B8CC');
+        grad.addColorStop(1, '#CFA0B7');
       }
       fxCtx.fillStyle = grad;
       fxCtx.fillRect(0, 0, width, height);
@@ -604,37 +561,43 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
       const motionScale = prefersReducedMotion ? 0.2 : 1;
       elapsed += dt * motionScale;
 
-      // Smoothly track phone tilt & mouse stir & shake decay
-      const tiltLerp = Math.min(1, dt * 7.5);
+      // Viscous inertia: slow heavy syrup smoothing & momentum damping
+      const tiltLerp = Math.min(1, dt * 2.4);
       smoothTiltX += (targetTiltX - smoothTiltX) * tiltLerp;
       smoothTiltY += (targetTiltY - smoothTiltY) * tiltLerp;
-      shakeEnergy *= Math.exp(-dt * 2.6);
-      if (shakeEnergy < 0.005) shakeEnergy = 0;
 
-      flowX += (0.045 * motionScale + smoothTiltX * 1.05) * dt;
-      flowY += (0.032 * motionScale - smoothTiltY * 1.05) * dt;
+      shakeEnergy *= Math.exp(-dt * 1.4);
+      if (shakeEnergy < 0.003) shakeEnergy = 0;
+
+      flowVelX += smoothTiltX * 0.48 * dt;
+      flowVelY += -smoothTiltY * 0.48 * dt;
+      const drag = Math.exp(-dt * 2.1);
+      flowVelX *= drag;
+      flowVelY *= drag;
+
+      const velMag = Math.hypot(flowVelX, flowVelY);
+      if (velMag > 0.28) {
+        const scale = 0.28 / velMag;
+        flowVelX *= scale;
+        flowVelY *= scale;
+      }
+
+      flowX += (0.012 * motionScale + flowVelX) * dt;
+      flowY += (0.009 * motionScale + flowVelY) * dt;
 
       const targetDark = isDarkRef.current ? 1 : 0;
       darkBlend += (targetDark - darkBlend) * Math.min(1, dt * 5);
 
-      pointerStirX *= Math.exp(-dt * 4);
-      pointerStirY *= Math.exp(-dt * 4);
+      pointerStirX *= Math.exp(-dt * 3.2);
+      pointerStirY *= Math.exp(-dt * 3.2);
 
-      // Update trails & ripples
       for (let i = trails.length - 1; i >= 0; i--) {
-        const age = (now - trails[i].bornAt) / 1000;
-        if (age > 1.2) {
-          trails.splice(i, 1);
-        }
+        if ((now - trails[i].bornAt) / 1000 > 1.2) trails.splice(i, 1);
       }
       for (let i = ripples.length - 1; i >= 0; i--) {
-        const age = (now - ripples[i].bornAt) / 1000;
-        if (age > 1.35) {
-          ripples.splice(i, 1);
-        }
+        if ((now - ripples[i].bornAt) / 1000 > 1.4) ripples.splice(i, 1);
       }
 
-      // Render WebGL fluid + quicksand shimmer shader
       if (gl && program) {
         gl.uniform2f(uResolutionLoc, glCanvas.width, glCanvas.height);
         gl.uniform1f(uTimeLoc, elapsed);
@@ -656,7 +619,7 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
 
         const rCount = Math.min(ripples.length, MAX_RIPPLES);
         for (let i = 0; i < rCount; i++) {
-          const progress = clamp((now - ripples[i].bornAt) / 1350, 0, 1);
+          const progress = clamp((now - ripples[i].bornAt) / 1400, 0, 1);
           rippleVecArray[i * 3] = ripples[i].x;
           rippleVecArray[i * 3 + 1] = 1 - ripples[i].y;
           rippleVecArray[i * 3 + 2] = progress;
@@ -667,7 +630,7 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
         gl.drawArrays(gl.TRIANGLES, 0, 6);
       }
 
-      // 2D Overlay: quicksand grains + 3D-tumbling sequins + 4-point stars + water ripples
+      // 2D Overlay: calm viscous embedded dust flecks + slow tumbling sequins + water ripples (ZERO shadowBlur)
       fxCtx.clearRect(0, 0, width, height);
       if (!gl || !program) {
         drawFallbackGradient();
@@ -676,81 +639,79 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
       const pointerScreenX = lastPointerX * width;
       const pointerScreenY = (1 - lastPointerY) * height;
       const dark = darkBlend > 0.5;
-      const tiltStrength = Math.hypot(smoothTiltX, smoothTiltY);
+      const flowSpeed = Math.hypot(flowVelX, flowVelY);
 
       for (let i = 0; i < particles.length; i++) {
-        // On adaptive low-FPS downgrade, reduce active particles by ~45%
-        if (downgraded && i % 9 < 4) continue;
+        if (downgraded && i % 5 < 2) continue;
 
         const p = particles[i];
         p.phase += p.twinkleSpeed * dt * motionScale;
-        p.flipPhase += (p.flipSpeed + tiltStrength * 2.4 + shakeEnergy * 3.8) * dt * motionScale;
-        p.spinAngle += (p.spinSpeed + smoothTiltX * 1.4) * dt * motionScale;
+        p.flipPhase += (p.flipSpeed + flowSpeed * 1.6 + shakeEnergy * 1.4) * dt * motionScale;
+        p.spinAngle += (p.spinSpeed + smoothTiltX * 0.45) * dt * motionScale;
 
-        // Stronger physical gravity + shake swirl on quicksand & sequins
-        const gravityX = smoothTiltX * 185 * p.depth;
-        const gravityY = smoothTiltY * 185 * p.depth;
-        const driftX = (Math.sin(elapsed * 0.55 + p.phase) * 7.5 + 4.5) * motionScale;
-        const driftY = (Math.cos(elapsed * 0.45 + p.phase) * 6.5 - 3.5) * motionScale;
+        // Viscous suspended drift: heavy drag, smooth slow flow (~42 px/s max gravity drift)
+        const fluidFlowX = (flowVelX * 140 + smoothTiltX * 36) * p.depth;
+        const fluidFlowY = (-flowVelY * 140 + smoothTiltY * 36) * p.depth;
+        const driftX = (Math.sin(elapsed * 0.28 + p.phase) * 3.5 + 2.0) * motionScale;
+        const driftY = (Math.cos(elapsed * 0.24 + p.phase) * 3.0 - 1.5) * motionScale;
 
-        if (shakeEnergy > 0.02) {
-          const turbAngle = p.phase + elapsed * 3.2;
-          p.vx += Math.cos(turbAngle) * shakeEnergy * 110 * p.depth * dt;
-          p.vy += Math.sin(turbAngle) * shakeEnergy * 110 * p.depth * dt;
+        if (shakeEnergy > 0.03) {
+          const turbAngle = p.phase + elapsed * 1.8;
+          p.vx += Math.cos(turbAngle) * shakeEnergy * 42 * p.depth * dt;
+          p.vy += Math.sin(turbAngle) * shakeEnergy * 42 * p.depth * dt;
         }
 
-        // Mouse stir interaction on particles
         if (hasPointer) {
           const dx = p.x - pointerScreenX;
           const dy = p.y - pointerScreenY;
           const distSq = dx * dx + dy * dy;
           if (distSq < 18000 && distSq > 4) {
-            const factor = (1 - distSq / 18000) * 1.8;
-            p.vx += pointerStirX * factor * dt * 20;
-            p.vy += pointerStirY * factor * dt * 20;
+            const factor = (1 - distSq / 18000) * 1.3;
+            p.vx += pointerStirX * factor * dt * 16;
+            p.vy += pointerStirY * factor * dt * 16;
           }
         }
 
-        p.vx *= Math.exp(-dt * 2.4);
-        p.vy *= Math.exp(-dt * 2.4);
-        p.x += (p.vx + gravityX + driftX) * dt;
-        p.y += (p.vy + gravityY + driftY) * dt;
+        const pDrag = Math.exp(-dt * 3.0);
+        p.vx *= pDrag;
+        p.vy *= pDrag;
+        p.x += (p.vx + fluidFlowX + driftX) * dt;
+        p.y += (p.vy + fluidFlowY + driftY) * dt;
 
-        // Toroidal wrap around viewport
-        if (p.x < -14) p.x = width + 14;
-        if (p.x > width + 14) p.x = -14;
-        if (p.y < -14) p.y = height + 14;
-        if (p.y > height + 14) p.y = -14;
+        if (p.x < -12) p.x = width + 12;
+        if (p.x > width + 12) p.x = -12;
+        if (p.y < -12) p.y = height + 12;
+        if (p.y > height + 12) p.y = -12;
 
-        if (p.kind === 'sand') {
-          const shimmer = 0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(p.phase + tiltStrength * 2.0), 2);
-          const alpha = clamp(p.baseAlpha * shimmer + shakeEnergy * 0.14, 0, 0.95);
-          if (alpha <= 0.03) continue;
+        if (p.kind === 'dust') {
+          const pulse = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(p.phase));
+          const alpha = clamp(p.baseAlpha * pulse, 0.08, 0.44);
 
           if (dark) {
             fxCtx.fillStyle =
               p.toneIndex === 0
-                ? `rgba(255, 224, 238, ${alpha.toFixed(3)})`
+                ? `rgba(253, 224, 236, ${alpha.toFixed(3)})`
                 : p.toneIndex === 1
-                  ? `rgba(253, 210, 178, ${alpha.toFixed(3)})`
-                  : `rgba(249, 168, 212, ${alpha.toFixed(3)})`;
+                  ? `rgba(247, 206, 178, ${alpha.toFixed(3)})`
+                  : `rgba(236, 168, 202, ${alpha.toFixed(3)})`;
           } else {
             fxCtx.fillStyle =
               p.toneIndex === 0
-                ? `rgba(255, 255, 255, ${alpha.toFixed(3)})`
+                ? `rgba(255, 240, 246, ${alpha.toFixed(3)})`
                 : p.toneIndex === 1
-                  ? `rgba(253, 218, 185, ${alpha.toFixed(3)})`
-                  : `rgba(244, 143, 184, ${alpha.toFixed(3)})`;
+                  ? `rgba(252, 220, 196, ${alpha.toFixed(3)})`
+                  : `rgba(244, 178, 206, ${alpha.toFixed(3)})`;
           }
 
           fxCtx.beginPath();
           fxCtx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
           fxCtx.fill();
-        } else if (p.kind === 'sequin') {
+        } else {
+          // 3D tumbling sequin: calm base body + gentle metallic glint up to 0.66
           const flipCos = Math.abs(Math.cos(p.flipPhase));
-          const flash = Math.pow(flipCos, 5);
-          const scaleX = Math.max(0.14, flipCos);
-          const alpha = clamp(0.16 + flash * 0.72 + shakeEnergy * 0.12, 0.12, 0.96);
+          const glint = Math.pow(flipCos, 4);
+          const scaleX = Math.max(0.18, flipCos);
+          const alpha = clamp(p.baseAlpha + glint * 0.34, 0.16, 0.66);
 
           fxCtx.save();
           fxCtx.translate(p.x, p.y);
@@ -759,28 +720,26 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
 
           if (dark) {
             fxCtx.fillStyle =
-              flash > 0.65
-                ? `rgba(255, 248, 252, ${alpha.toFixed(3)})`
+              glint > 0.72
+                ? `rgba(255, 232, 242, ${alpha.toFixed(3)})`
                 : p.toneIndex % 2 === 0
-                  ? `rgba(249, 178, 218, ${alpha.toFixed(3)})`
-                  : `rgba(252, 216, 176, ${alpha.toFixed(3)})`;
+                  ? `rgba(240, 165, 205, ${alpha.toFixed(3)})`
+                  : `rgba(242, 202, 168, ${alpha.toFixed(3)})`;
           } else {
             fxCtx.fillStyle =
-              flash > 0.65
-                ? `rgba(255, 255, 255, ${alpha.toFixed(3)})`
+              glint > 0.72
+                ? `rgba(255, 246, 250, ${alpha.toFixed(3)})`
                 : p.toneIndex % 2 === 0
-                  ? `rgba(251, 207, 232, ${alpha.toFixed(3)})`
-                  : `rgba(253, 224, 186, ${alpha.toFixed(3)})`;
+                  ? `rgba(248, 204, 226, ${alpha.toFixed(3)})`
+                  : `rgba(250, 218, 186, ${alpha.toFixed(3)})`;
           }
 
           const r = p.size;
-          if (p.toneIndex === 0) {
-            // Circular metallic sequin
+          if (p.shapeIndex === 0) {
             fxCtx.beginPath();
             fxCtx.arc(0, 0, r * 0.85, 0, Math.PI * 2);
             fxCtx.fill();
-          } else if (p.toneIndex === 1) {
-            // Hexagonal glitter flake
+          } else if (p.shapeIndex === 1) {
             fxCtx.beginPath();
             for (let k = 0; k < 6; k++) {
               const a = (k * Math.PI) / 3;
@@ -792,58 +751,41 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
             fxCtx.closePath();
             fxCtx.fill();
           } else {
-            // Faceted diamond sequin
             fxCtx.beginPath();
-            fxCtx.moveTo(0, -r * 1.15);
-            fxCtx.lineTo(r * 0.82, 0);
-            fxCtx.lineTo(0, r * 1.15);
-            fxCtx.lineTo(-r * 0.82, 0);
+            fxCtx.moveTo(0, -r * 1.12);
+            fxCtx.lineTo(r * 0.8, 0);
+            fxCtx.lineTo(0, r * 1.12);
+            fxCtx.lineTo(-r * 0.8, 0);
             fxCtx.closePath();
             fxCtx.fill();
           }
           fxCtx.restore();
-        } else {
-          // Soft 4-point star sparkle (subtle glow only on these 12 particles)
-          const twinkle = 0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(p.phase), 2);
-          const alpha = clamp(p.baseAlpha * twinkle, 0, 0.92);
-          if (alpha <= 0.03) continue;
-
-          fxCtx.save();
-          fxCtx.fillStyle = dark
-            ? `rgba(255, 226, 240, ${alpha.toFixed(3)})`
-            : `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
-          fxCtx.shadowBlur = dark ? 10 : 7;
-          fxCtx.shadowColor = dark
-            ? `rgba(244, 114, 182, ${(alpha * 0.7).toFixed(3)})`
-            : `rgba(255, 192, 222, ${(alpha * 0.85).toFixed(3)})`;
-          drawFourPointStar(fxCtx, p.x, p.y, p.size * (0.9 + twinkle * 0.6));
-          fxCtx.restore();
         }
       }
 
-      // Crisp subtle concentric water ripples
+      // Subtle concentric water ripples on click/tap
       for (let i = 0; i < ripples.length; i++) {
         const rp = ripples[i];
-        const progress = clamp((now - rp.bornAt) / 1350, 0, 1);
+        const progress = clamp((now - rp.bornAt) / 1400, 0, 1);
         const eased = 1 - Math.pow(1 - progress, 3);
         const radius = eased * rp.maxRadius;
-        const alpha = (1 - progress) * (dark ? 0.34 : 0.42);
+        const alpha = (1 - progress) * (dark ? 0.28 : 0.34);
 
         fxCtx.save();
         fxCtx.strokeStyle = dark
-          ? `rgba(249, 168, 212, ${alpha.toFixed(3)})`
-          : `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
-        fxCtx.lineWidth = 1.6 * (1 - progress * 0.5);
+          ? `rgba(244, 168, 206, ${alpha.toFixed(3)})`
+          : `rgba(255, 242, 248, ${alpha.toFixed(3)})`;
+        fxCtx.lineWidth = 1.5 * (1 - progress * 0.5);
         fxCtx.beginPath();
         fxCtx.arc(rp.x * width, rp.y * height, radius, 0, Math.PI * 2);
         fxCtx.stroke();
 
-        if (progress > 0.12) {
-          const innerAlpha = alpha * 0.55;
+        if (progress > 0.14) {
+          const innerAlpha = alpha * 0.5;
           fxCtx.strokeStyle = dark
-            ? `rgba(251, 207, 232, ${innerAlpha.toFixed(3)})`
-            : `rgba(253, 224, 238, ${innerAlpha.toFixed(3)})`;
-          fxCtx.lineWidth = 1.1;
+            ? `rgba(249, 200, 224, ${innerAlpha.toFixed(3)})`
+            : `rgba(252, 220, 234, ${innerAlpha.toFixed(3)})`;
+          fxCtx.lineWidth = 1.0;
           fxCtx.beginPath();
           fxCtx.arc(rp.x * width, rp.y * height, radius * 0.62, 0, Math.PI * 2);
           fxCtx.stroke();
@@ -851,7 +793,6 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
         fxCtx.restore();
       }
 
-      // Adaptive performance check: downgrade once if sustained < 28fps
       fpsFrames += 1;
       if (now - fpsStart >= 1800) {
         const avgFps = (fpsFrames * 1000) / (now - fpsStart);
@@ -912,7 +853,9 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
 
   return (
     <div
-      className="fixed inset-0 pointer-events-none overflow-hidden select-none z-0"
+      className={`fixed inset-0 pointer-events-none overflow-hidden select-none z-0 transition-opacity duration-500 ease-out ${
+        mounted ? 'opacity-100' : 'opacity-0'
+      }`}
       aria-hidden="true"
     >
       <canvas ref={glCanvasRef} className="absolute inset-0 w-full h-full block" />

@@ -331,7 +331,7 @@ export function SettingsApp({
             <div className="min-w-0">
               <h3 className="text-sm font-bold">粉色液态流沙与闪片背景</h3>
               <p className={`text-[11px] leading-snug mt-0.5 ${muted}`}>
-                手机随翻转与轻晃产生流沙闪片流动、电脑随鼠标搅动、轻点泛起水波（切后台自动暂停省电）
+                手机随翻转粘稠流动、点缀柔和闪片、电脑随鼠标搅动、轻点泛起水波（切后台自动暂停省电）
               </p>
             </div>
           </div>

@@ -16,9 +16,11 @@ interface StitchParams {
 
 interface CachedStitchRecord extends StitchParams {
   pairKey: string;
+  dataUrl?: string;
+  aspectRatio?: number;
 }
 
-const STITCH_CACHE_KEY = 'sakuraos_avatar_stitch_v1';
+const STITCH_CACHE_KEY = 'sakuraos_avatar_stitch_v2';
 const VERIFIED_PRIOR: StitchParams = {
   matched: true,
   scaleB: 1.17,
@@ -26,11 +28,33 @@ const VERIFIED_PRIOR: StitchParams = {
   dy: -0.0469
 };
 
+export function preloadImageDecoded(url: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      if (typeof img.decode === 'function') {
+        img.decode().catch(() => {}).finally(() => resolve(true));
+      } else {
+        resolve(true);
+      }
+    };
+    img.onerror = () => resolve(false);
+    img.src = url;
+  });
+}
+
 function loadSameOriginImage(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.decoding = 'async';
-    img.onload = () => resolve(img);
+    img.onload = () => {
+      if (typeof img.decode === 'function') {
+        img.decode().catch(() => {}).finally(() => resolve(img));
+      } else {
+        resolve(img);
+      }
+    };
     img.onerror = () => reject(new Error('头像图片加载失败'));
     img.src = url;
   });
@@ -164,7 +188,7 @@ function renderFeatheredComposite(
   imgB: HTMLImageElement,
   params: StitchParams
 ): { dataUrl: string; aspectRatio: number } | null {
-  const H = 320;
+  const H = 256;
   const dxPx = Math.round(params.dx * H);
   const bw = Math.max(H / 2, Math.round(params.scaleB * H));
   const bh = bw;
@@ -209,9 +233,9 @@ function renderFeatheredComposite(
 
   outCtx.drawImage(tempCanvas, dxPx, 0);
 
-  let dataUrl = outCanvas.toDataURL('image/webp', 0.92);
+  let dataUrl = outCanvas.toDataURL('image/webp', 0.9);
   if (!dataUrl.startsWith('data:image/webp')) {
-    dataUrl = outCanvas.toDataURL('image/jpeg', 0.92);
+    dataUrl = outCanvas.toDataURL('image/jpeg', 0.9);
   }
 
   tempCanvas.width = 0;
@@ -225,7 +249,7 @@ function renderFeatheredComposite(
   };
 }
 
-function readCachedParams(pairKey: string): StitchParams | null {
+function readCachedRecord(pairKey: string): CachedStitchRecord | null {
   try {
     const raw = localStorage.getItem(STITCH_CACHE_KEY);
     if (!raw) return null;
@@ -238,10 +262,13 @@ function readCachedParams(pairKey: string): StitchParams | null {
       typeof parsed.dy === 'number'
     ) {
       return {
+        pairKey,
         matched: parsed.matched,
         scaleB: parsed.scaleB,
         dx: parsed.dx,
-        dy: parsed.dy
+        dy: parsed.dy,
+        dataUrl: typeof parsed.dataUrl === 'string' ? parsed.dataUrl : undefined,
+        aspectRatio: typeof parsed.aspectRatio === 'number' ? parsed.aspectRatio : undefined
       };
     }
     return null;
@@ -250,15 +277,39 @@ function readCachedParams(pairKey: string): StitchParams | null {
   }
 }
 
-function saveCachedParams(pairKey: string, params: StitchParams) {
+function saveCachedRecord(record: CachedStitchRecord) {
   try {
-    localStorage.setItem(
-      STITCH_CACHE_KEY,
-      JSON.stringify({ pairKey, ...params } satisfies CachedStitchRecord)
-    );
+    localStorage.setItem(STITCH_CACHE_KEY, JSON.stringify(record));
   } catch {
-    // ignore storage errors
+    // 若超出 localStorage 配额，退化为仅缓存对齐参数
+    try {
+      const { pairKey, matched, scaleB, dx, dy } = record;
+      localStorage.setItem(
+        STITCH_CACHE_KEY,
+        JSON.stringify({ pairKey, matched, scaleB, dx, dy } satisfies CachedStitchRecord)
+      );
+    } catch {
+      // ignore storage errors
+    }
   }
+}
+
+export function readCachedAvatarStitch(
+  avatarAUrl: string | null | undefined,
+  avatarBUrl: string | null | undefined
+): AvatarStitchResult | null {
+  if (!avatarAUrl || !avatarBUrl) return null;
+  const pairKey = `${avatarAUrl}|${avatarBUrl}`;
+  const rec = readCachedRecord(pairKey);
+  if (!rec || !rec.dataUrl || typeof rec.aspectRatio !== 'number') return null;
+  return {
+    dataUrl: rec.dataUrl,
+    aspectRatio: rec.aspectRatio,
+    matched: rec.matched,
+    scaleB: rec.scaleB,
+    dx: rec.dx,
+    dy: rec.dy
+  };
 }
 
 export async function stitchCoupleAvatars(
@@ -266,20 +317,36 @@ export async function stitchCoupleAvatars(
   avatarBUrl: string
 ): Promise<AvatarStitchResult | null> {
   try {
+    const cached = readCachedAvatarStitch(avatarAUrl, avatarBUrl);
+    if (cached) {
+      return cached;
+    }
+
     const [imgA, imgB] = await Promise.all([
       loadSameOriginImage(avatarAUrl),
       loadSameOriginImage(avatarBUrl)
     ]);
 
     const pairKey = `${avatarAUrl}|${avatarBUrl}`;
-    let params = readCachedParams(pairKey);
-    if (!params) {
-      params = computeStitchParams(imgA, imgB);
-      saveCachedParams(pairKey, params);
-    }
+    const cachedRec = readCachedRecord(pairKey);
+    const params: StitchParams = cachedRec
+      ? {
+          matched: cachedRec.matched,
+          scaleB: cachedRec.scaleB,
+          dx: cachedRec.dx,
+          dy: cachedRec.dy
+        }
+      : computeStitchParams(imgA, imgB);
 
     const rendered = renderFeatheredComposite(imgA, imgB, params);
     if (!rendered) return null;
+
+    saveCachedRecord({
+      pairKey,
+      ...params,
+      dataUrl: rendered.dataUrl,
+      aspectRatio: rendered.aspectRatio
+    });
 
     return {
       dataUrl: rendered.dataUrl,

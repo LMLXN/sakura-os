@@ -305,6 +305,7 @@
 }
 
 .animate-sakura-petal {
+  will-change: transform, opacity;
   animation: sakuraPetalFall var(--petal-duration, 3.8s) cubic-bezier(0.37, 0, 0.63, 1)
     var(--petal-delay, 0s) infinite both;
 }
@@ -387,14 +388,17 @@
 }
 
 .animate-splash-twin-left {
+  will-change: transform, opacity;
   animation: splashTwinLeft 0.68s cubic-bezier(0.22, 1, 0.36, 1) 0.06s both;
 }
 
 .animate-splash-twin-right {
+  will-change: transform, opacity;
   animation: splashTwinRight 0.68s cubic-bezier(0.22, 1, 0.36, 1) 0.06s both;
 }
 
 .animate-splash-twin-merge {
+  will-change: opacity;
   animation: splashTwinMerge 0.42s ease-out 0.56s both;
 }
 

@@ -741,7 +741,7 @@ export default function App() {
   return (
     <div
       className={`min-h-screen w-full relative overflow-x-hidden transition-colors duration-500 selection:bg-rose-200 selection:text-rose-900 ${
-        isDark ? 'bg-[#180C15] text-pink-50' : 'bg-[#FFF9FB] text-slate-800'
+        isDark ? 'bg-[#120710] text-pink-50' : 'bg-[#D9A9BF] text-slate-800'
       }`}
     >
       {showSplash && (
@@ -751,31 +751,20 @@ export default function App() {
           userBName={data?.users.B.name ?? 'LM'}
           avatarAUrl={data?.users.A.avatarUrl ?? cachedAvatars.A}
           avatarBUrl={data?.users.B.avatarUrl ?? cachedAvatars.B}
+          bootSettled={Boolean(data || needsAuth || bootError)}
           onDone={() => setShowSplash(false)}
         />
       )}
 
-      {/* 动态液态流光与星尘水波背景 / 轻量静态渐变降级 */}
-      {liquidBgEnabled ? (
-        <LiquidSakuraBackground isDark={isDark} />
-      ) : (
-        <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
-          {isDark ? (
-            <>
-              <div className="absolute -top-24 -left-24 w-[460px] h-[460px] rounded-full bg-rose-900/38 blur-[110px] animate-orb" />
-              <div className="absolute top-1/3 -right-20 w-[420px] h-[420px] rounded-full bg-fuchsia-900/30 blur-[120px] animate-orb-delay" />
-              <div className="absolute -bottom-24 left-1/3 w-[500px] h-[380px] rounded-full bg-pink-950/55 blur-[110px]" />
-            </>
-          ) : (
-            <>
-              <div className="absolute inset-0 bg-gradient-to-br from-[#FFF9FB] via-[#FCE7F3]/75 to-[#FFE4E6]/85" />
-              <div className="absolute -top-20 -left-16 w-[440px] h-[440px] rounded-full bg-[#FBCFE8]/55 blur-[100px] animate-orb" />
-              <div className="absolute top-1/4 -right-24 w-[420px] h-[420px] rounded-full bg-[#F5D0FE]/45 blur-[110px] animate-orb-delay" />
-              <div className="absolute -bottom-24 left-1/4 w-[480px] h-[360px] rounded-full bg-[#FFE4E6]/90 blur-[100px]" />
-            </>
-          )}
-        </div>
-      )}
+      {/* 静默底衬 + 粘稠液态流沙闪片背景（开屏期间延后挂载 WebGL，退出后平滑淡入） */}
+      <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
+        {isDark ? (
+          <div className="absolute inset-0 bg-gradient-to-br from-[#120710] via-[#1F0B1A] to-[#140811]" />
+        ) : (
+          <div className="absolute inset-0 bg-gradient-to-br from-[#D9A9BF] via-[#E4B8CC] to-[#CFA0B7]" />
+        )}
+      </div>
+      {liquidBgEnabled && !showSplash && <LiquidSakuraBackground isDark={isDark} />}
 
       {/* 底部轻量 Toast 提示 */}
       {actionToast && (
