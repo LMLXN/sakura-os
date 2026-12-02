@@ -2,5 +2,6 @@
 <resources>
     <color name="sakura_accent">#F43F5E</color>
     <color name="sakura_bg_light">#FFF9FB</color>
+    <color name="sakura_splash_light">#FFF5F8</color>
     <color name="sakura_bg_dark">#180C15</color>
 </resources>

@@ -80,6 +80,7 @@ class MainActivity : AppCompatActivity() {
 
         rootContainer = FrameLayout(this)
         webView = WebView(this)
+        webView.setBackgroundColor(Color.TRANSPARENT)
         rootContainer.addView(
             webView,
             FrameLayout.LayoutParams(

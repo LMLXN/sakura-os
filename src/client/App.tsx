@@ -46,8 +46,22 @@ import { BucketApp } from './components/apps/BucketApp';
 import { SettingsApp } from './components/apps/SettingsApp';
 import { DesktopSkeleton } from './components/Skeletons';
 import { IdentityGate } from './components/IdentityGate';
+import { SakuraSplash } from './components/SakuraSplash';
 
 const THEME_STORAGE_KEY = 'sakuraos_theme';
+const SPLASH_SESSION_KEY = 'sakuraos_splash_shown';
+
+function shouldShowInitialSplash(): boolean {
+  try {
+    if (sessionStorage.getItem(SPLASH_SESSION_KEY) === '1') {
+      return false;
+    }
+    sessionStorage.setItem(SPLASH_SESSION_KEY, '1');
+    return true;
+  } catch {
+    return true;
+  }
+}
 
 function loadInitialDark(): boolean {
   try {
@@ -65,6 +79,7 @@ export default function App() {
   const [needsAuth, setNeedsAuth] = useState<boolean>(false);
   const [bootError, setBootError] = useState<string | null>(null);
   const [isDark, setIsDark] = useState<boolean>(loadInitialDark);
+  const [showSplash, setShowSplash] = useState<boolean>(shouldShowInitialSplash);
   const [activeApp, setActiveApp] = useState<AppId | null>(null);
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 768 : false
@@ -619,6 +634,15 @@ export default function App() {
         isDark ? 'bg-[#180C15] text-pink-50' : 'bg-[#FFF9FB] text-slate-800'
       }`}
     >
+      {showSplash && (
+        <SakuraSplash
+          isDark={isDark}
+          userAName={data?.users.A.name ?? '苇苇'}
+          userBName={data?.users.B.name ?? 'LM'}
+          onDone={() => setShowSplash(false)}
+        />
+      )}
+
       {/* 动态流体弥散渐变壁纸 */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
         {isDark ? (
