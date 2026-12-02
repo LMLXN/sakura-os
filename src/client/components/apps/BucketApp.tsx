@@ -253,9 +253,9 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
       if (!newCat || !res.categories.some((c) => c.name === newCat)) {
         setNewCat(res.category?.name ?? res.categories[0]?.name ?? '');
       }
-      showToast(`已新建主体「${name}」`);
+      showToast(`已新建类别「${name}」`);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '新建主体失败');
+      showToast(err instanceof Error ? err.message : '新建类别失败');
     } finally {
       setCreatingCat(false);
     }
@@ -301,9 +301,9 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
       if (editItemCat === oldName) setEditItemCat(resolvedNewName);
 
       cancelEditCategory();
-      showToast(`已重命名主体为「${resolvedNewName}」`);
+      showToast(`已重命名类别为「${resolvedNewName}」`);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '重命名主体失败');
+      showToast(err instanceof Error ? err.message : '重命名类别失败');
     } finally {
       setSavingCatId(null);
     }
@@ -380,9 +380,9 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
         if (editingItemId && deletedIds.has(editingItemId)) {
           cancelEditItem();
         }
-        showToast(`已删除主体「${res.deletedName}」及其子条目`);
+        showToast(`已删除类别「${res.deletedName}」及其子条目`);
       } else {
-        showToast(`已删除主体「${res.deletedName}」`);
+        showToast(`已删除类别「${res.deletedName}」`);
       }
 
       if (category === res.deletedName) {
@@ -393,7 +393,7 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
       }
       setDeletingCatId(null);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '删除主体失败');
+      showToast(err instanceof Error ? err.message : '删除类别失败');
     } finally {
       setBusyDeleteCatId(null);
     }
@@ -481,12 +481,12 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
           {managingCats ? (
             <>
               <Check className="w-3.5 h-3.5" />
-              <span>完成管理</span>
+              <span>完成编辑</span>
             </>
           ) : (
             <>
               <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>管理主体</span>
+              <span>编辑类别</span>
             </>
           )}
         </button>
@@ -496,9 +496,9 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
         <div className={`rounded-[22px] border p-4 space-y-3 animate-fade-in ${cardStyle}`}>
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h3 className="text-xs font-semibold">清单主体管理</h3>
+              <h3 className="text-xs font-semibold">编辑清单类别</h3>
               <p className={`text-[11px] mt-0.5 ${muted}`}>
-                自由新建、重命名、调整顺序或删除清单主体
+                自由新建、重命名、调整顺序或删除清单类别
               </p>
             </div>
             <span className={`text-[11px] tabular-nums ${muted}`}>
@@ -510,7 +510,7 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
             <input
               value={newCatName}
               onChange={(e) => setNewCatName(e.target.value)}
-              placeholder="输入新主体名称（如：一起看的电影）…"
+              placeholder="输入新类别名称（如：一起看的电影）…"
               maxLength={24}
               className={`flex-1 min-w-0 text-xs px-3.5 py-2 rounded-full border outline-none ${inputStyle}`}
             />
@@ -520,13 +520,13 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
               className="inline-flex items-center gap-1 px-3.5 py-2 rounded-full bg-rose-500 text-white text-xs font-semibold active:scale-95 transition-transform disabled:opacity-60 shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>新增主体</span>
+              <span>新增类别</span>
             </button>
           </form>
 
           {categories.length === 0 ? (
             <div className={`text-xs py-3 text-center ${muted}`}>
-              当前还没有清单主体，在上方输入框添加一个吧 ✨
+              当前还没有清单类别，在上方输入框添加一个吧 ✨
             </div>
           ) : (
             <div className="space-y-2">
@@ -623,7 +623,7 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
                             type="button"
                             onClick={() => startEditCategory(cat)}
                             className={`p-1.5 rounded-full hover:text-rose-500 transition ${muted}`}
-                            title="重命名主体"
+                            title="重命名类别"
                           >
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
@@ -635,7 +635,7 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
                             className={`p-1.5 rounded-full hover:text-rose-500 transition ${
                               isDeletingThis ? 'text-rose-500' : muted
                             }`}
-                            title="删除主体"
+                            title="删除类别"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -653,7 +653,7 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
                       >
                         {count === 0 ? (
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span>确认删除空主体「{cat.name}」？</span>
+                            <span>确认删除空类别「{cat.name}」？</span>
                             <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
@@ -677,7 +677,7 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
                         ) : (
                           <div className="space-y-2">
                             <div className="font-medium text-rose-500">
-                              该主体下有 {count} 个子条目：
+                              该类别下有 {count} 个子条目：
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
                               {otherCats.length > 0 && (
@@ -741,13 +741,13 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
         <div
           className={`rounded-[20px] border px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs ${cardStyle}`}
         >
-          <span className={muted}>当前还没有清单主体，请先创建一个主体再添加愿望条目</span>
+          <span className={muted}>当前还没有清单类别，请先创建一个类别再添加愿望条目</span>
           <button
             type="button"
             onClick={() => setManagingCats(true)}
             className="px-3.5 py-1.5 rounded-full bg-rose-500 text-white text-xs font-semibold active:scale-95 transition-transform"
           >
-            先去新建一个清单主体
+            先去新建一个清单类别
           </button>
         </div>
       ) : (

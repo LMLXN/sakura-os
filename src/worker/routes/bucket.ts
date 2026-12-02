@@ -24,9 +24,9 @@ const MAX_CATEGORIES = 30;
 const categoryNameSchema = z
   .string()
   .trim()
-  .min(1, '请输入主体名称')
-  .max(24, '主体名称最多 24 个字')
-  .refine((v) => v !== '全部', '主体名称不能为「全部」');
+  .min(1, '请输入类别名称')
+  .max(24, '类别名称最多 24 个字')
+  .refine((v) => v !== '全部', '类别名称不能为「全部」');
 
 const createCategorySchema = z.object({
   name: categoryNameSchema
@@ -112,16 +112,16 @@ bucketRoutes.post('/categories', async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = createCategorySchema.safeParse(body);
   if (!parsed.success) {
-    return c.json({ error: parsed.error.issues[0]?.message || '主体名称格式不正确' }, 400);
+    return c.json({ error: parsed.error.issues[0]?.message || '类别名称格式不正确' }, 400);
   }
 
   const categories = await getBucketCategories(c.env.DB);
   if (categories.length >= MAX_CATEGORIES) {
-    return c.json({ error: `最多可创建 ${MAX_CATEGORIES} 个清单主体` }, 400);
+    return c.json({ error: `最多可创建 ${MAX_CATEGORIES} 个清单类别` }, 400);
   }
 
   if (categories.some((cat) => cat.name === parsed.data.name)) {
-    return c.json({ error: '该清单主体已存在' }, 409);
+    return c.json({ error: '该清单类别已存在' }, 409);
   }
 
   const created: BucketCategoryItem = {
@@ -174,13 +174,13 @@ bucketRoutes.patch('/categories/:id', async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = updateCategorySchema.safeParse(body);
   if (!parsed.success) {
-    return c.json({ error: parsed.error.issues[0]?.message || '主体名称格式不正确' }, 400);
+    return c.json({ error: parsed.error.issues[0]?.message || '类别名称格式不正确' }, 400);
   }
 
   const categories = await getBucketCategories(c.env.DB);
   const target = categories.find((cat) => cat.id === id);
   if (!target) {
-    return c.json({ error: '未找到该清单主体' }, 404);
+    return c.json({ error: '未找到该清单类别' }, 404);
   }
 
   const newName = parsed.data.name;
@@ -194,7 +194,7 @@ bucketRoutes.patch('/categories/:id', async (c) => {
   }
 
   if (categories.some((cat) => cat.id !== id && cat.name === newName)) {
-    return c.json({ error: '已有同名清单主体' }, 409);
+    return c.json({ error: '已有同名清单类别' }, 409);
   }
 
   const nextCategories = categories.map((cat) =>
@@ -229,7 +229,7 @@ bucketRoutes.delete('/categories/:id', async (c) => {
   const categories = await getBucketCategories(c.env.DB);
   const target = categories.find((cat) => cat.id === id);
   if (!target) {
-    return c.json({ error: '未找到该清单主体' }, 404);
+    return c.json({ error: '未找到该清单类别' }, 404);
   }
 
   const countRow = await c.env.DB.prepare(
@@ -256,7 +256,7 @@ bucketRoutes.delete('/categories/:id', async (c) => {
   if (!parsed.data.mode) {
     return c.json(
       {
-        error: '该主体下还有子条目，请选择迁移或连同删除',
+        error: '该类别下还有子条目，请选择迁移或连同删除',
         itemCount
       },
       409
@@ -266,7 +266,7 @@ bucketRoutes.delete('/categories/:id', async (c) => {
   if (parsed.data.mode === 'move') {
     const targetCat = nextCategories.find((cat) => cat.id === parsed.data.targetCategoryId);
     if (!targetCat) {
-      return c.json({ error: '请选择有效的目标主体' }, 400);
+      return c.json({ error: '请选择有效的目标类别' }, 400);
     }
 
     await c.env.DB.batch([
@@ -313,7 +313,7 @@ bucketRoutes.post('/', async (c) => {
 
   const categories = await getBucketCategories(c.env.DB);
   if (!categories.some((cat) => cat.name === parsed.data.category)) {
-    return c.json({ error: '所选清单主体不存在，请先创建或重新选择' }, 400);
+    return c.json({ error: '所选清单类别不存在，请先创建或重新选择' }, 400);
   }
 
   const id = `b-${crypto.randomUUID()}`;
@@ -405,7 +405,7 @@ bucketRoutes.patch('/:id', async (c) => {
   if (parsed.data.category !== undefined) {
     const categories = await getBucketCategories(c.env.DB);
     if (!categories.some((cat) => cat.name === parsed.data.category)) {
-      return c.json({ error: '所选清单主体不存在' }, 400);
+      return c.json({ error: '所选清单类别不存在' }, 400);
     }
   }
 
