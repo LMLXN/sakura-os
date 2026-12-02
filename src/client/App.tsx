@@ -145,9 +145,11 @@ export default function App() {
       // ignore storage errors
     }
     document.documentElement.classList.toggle('dark', isDark);
+    const themeBg = isDark ? '#120710' : '#D9A9BF';
+    document.documentElement.style.backgroundColor = themeBg;
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', isDark ? '#180C15' : '#F43F5E');
+      metaTheme.setAttribute('content', themeBg);
     }
     syncStatusBarTheme(isDark);
   }, [isDark]);
@@ -786,7 +788,7 @@ export default function App() {
 
       {/* 底部轻量 Toast 提示 */}
       {actionToast && (
-        <div className="fixed bottom-24 sm:bottom-8 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full bg-slate-900/90 text-white text-xs font-medium shadow-lg backdrop-blur-md animate-fade-in whitespace-nowrap max-w-[90vw] truncate">
+        <div className="fixed bottom-[calc(6rem+var(--safe-bottom))] sm:bottom-8 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full bg-slate-900/90 text-white text-xs font-medium shadow-lg backdrop-blur-md animate-fade-in whitespace-nowrap max-w-[90vw] truncate">
           {actionToast}
         </div>
       )}
@@ -825,7 +827,7 @@ export default function App() {
         /* ================================================================== */
         /* 视口 A: 移动端 PWA 主屏幕 (< 768px)                                  */
         /* ================================================================== */
-        <main className="relative z-10 max-w-[520px] mx-auto min-h-screen flex flex-col px-4 pt-4 pb-28">
+        <main className="relative z-10 max-w-[520px] mx-auto min-h-screen flex flex-col px-4 pt-[calc(1rem+var(--safe-top))] pb-[calc(7rem+var(--safe-bottom))]">
           <header className="flex items-center justify-between mb-4 px-1">
             <div className="min-w-0 flex-1 mr-2">
               <h1 className={`text-xl font-bold tracking-tight ${strongText}`}>
@@ -863,7 +865,7 @@ export default function App() {
           {renderWidgets(false)}
 
           {/* 移动端底部悬浮毛玻璃 Dock */}
-          <nav className="fixed bottom-4 inset-x-4 max-w-[488px] mx-auto z-20">
+          <nav className="fixed bottom-[calc(1rem+var(--safe-bottom))] inset-x-4 max-w-[488px] mx-auto z-20">
             <div
               className={`px-3 py-2.5 rounded-[28px] backdrop-blur-2xl border flex items-center justify-around ${
                 isDark
@@ -908,7 +910,7 @@ export default function App() {
             >
               <div
                 onClick={(e) => e.stopPropagation()}
-                className={`h-[88vh] w-full max-w-[520px] mx-auto rounded-t-[32px] flex flex-col overflow-hidden border-t shadow-2xl animate-sheet ${
+                className={`h-[88vh] max-h-[calc(100dvh-var(--safe-top)-1rem)] w-full max-w-[520px] mx-auto rounded-t-[32px] flex flex-col overflow-hidden border-t shadow-2xl animate-sheet ${
                   isDark ? 'bg-[#1F101A]/95 border-pink-200/15' : 'bg-[#FFF9FB]/95 border-white'
                 } backdrop-blur-2xl`}
               >
@@ -942,7 +944,7 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="flex-1 overflow-y-auto p-4 custom-scroll">
+                <div className="flex-1 overflow-y-auto p-4 pb-[calc(1rem+var(--safe-bottom))] custom-scroll">
                   {renderActiveAppContent()}
                 </div>
               </div>

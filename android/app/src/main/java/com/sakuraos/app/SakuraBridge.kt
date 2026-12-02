@@ -109,4 +109,7 @@ class SakuraBridge(private val activity: MainActivity) {
             activity.applyStatusBarAppearance(isDark)
         }
     }
+
+    @JavascriptInterface
+    fun getSafeAreaInsetsJson(): String = activity.getSafeAreaInsetsJson()
 }

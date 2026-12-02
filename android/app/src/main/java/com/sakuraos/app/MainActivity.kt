@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.DownloadListener
 import android.webkit.URLUtil
@@ -33,6 +34,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.google.firebase.messaging.FirebaseMessaging
 import org.json.JSONObject
 import java.lang.ref.WeakReference
+import kotlin.math.ceil
 
 class MainActivity : AppCompatActivity() {
 
@@ -40,6 +42,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingEventType: String? = null
+
+    @Volatile
+    private var safeTopCssPx: Int = 0
+
+    @Volatile
+    private var safeBottomCssPx: Int = 0
+
+    @Volatile
+    private var safeLeftCssPx: Int = 0
+
+    @Volatile
+    private var safeRightCssPx: Int = 0
 
     private val fileChooserLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -75,10 +89,21 @@ class MainActivity : AppCompatActivity() {
         currentInstance = WeakReference(this)
 
         NotificationHelper.ensureChannels(this)
-        WindowCompat.setDecorFitsSystemWindows(window, true)
-        applyStatusBarAppearance(isDark = false)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.attributes.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
 
         rootContainer = FrameLayout(this)
+        applyStatusBarAppearance(isDark = false)
         webView = WebView(this)
         webView.setBackgroundColor(Color.TRANSPARENT)
         rootContainer.addView(
@@ -91,10 +116,21 @@ class MainActivity : AppCompatActivity() {
         setContentView(rootContainer)
 
         ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            view.setPadding(0, 0, 0, ime.bottom)
+
+            val density = resources.displayMetrics.density.coerceAtLeast(1f)
+            safeTopCssPx = ceil(bars.top / density).toInt()
+            safeBottomCssPx = if (ime.bottom > 0) 0 else ceil(bars.bottom / density).toInt()
+            safeLeftCssPx = ceil(bars.left / density).toInt()
+            safeRightCssPx = ceil(bars.right / density).toInt()
+            pushSafeAreaInsetsToWeb()
             insets
         }
+        ViewCompat.requestApplyInsets(rootContainer)
 
         setupWebView()
         setupBackNavigation()
@@ -168,8 +204,14 @@ class MainActivity : AppCompatActivity() {
                 return true
             }
 
+            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                super.onPageCommitVisible(view, url)
+                pushSafeAreaInsetsToWeb()
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                pushSafeAreaInsetsToWeb()
                 CookieManager.getInstance().flush()
                 val token = SakuraPrefs.getFcmToken(this@MainActivity)
                 if (token.isNotBlank()) {
@@ -278,13 +320,41 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    @Suppress("DEPRECATION")
     fun applyStatusBarAppearance(isDark: Boolean) {
-        val bgColor = if (isDark) Color.parseColor("#180C15") else Color.parseColor("#FFF9FB")
-        window.statusBarColor = bgColor
-        window.navigationBarColor = bgColor
+        val bgColor = if (isDark) Color.parseColor("#120710") else Color.parseColor("#D9A9BF")
+        if (::rootContainer.isInitialized) {
+            rootContainer.setBackgroundColor(bgColor)
+        }
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         controller.isAppearanceLightStatusBars = !isDark
         controller.isAppearanceLightNavigationBars = !isDark
+    }
+
+    fun getSafeAreaInsetsJson(): String {
+        return JSONObject()
+            .put("top", safeTopCssPx)
+            .put("bottom", safeBottomCssPx)
+            .put("left", safeLeftCssPx)
+            .put("right", safeRightCssPx)
+            .toString()
+    }
+
+    private fun pushSafeAreaInsetsToWeb() {
+        if (!::webView.isInitialized) return
+        val js = """
+            (function(){
+              var r = document.documentElement;
+              if (!r) return;
+              r.style.setProperty('--sakura-safe-top', '${safeTopCssPx}px');
+              r.style.setProperty('--sakura-safe-bottom', '${safeBottomCssPx}px');
+              r.style.setProperty('--sakura-safe-left', '${safeLeftCssPx}px');
+              r.style.setProperty('--sakura-safe-right', '${safeRightCssPx}px');
+            })();
+        """.trimIndent()
+        webView.post { webView.evaluateJavascript(js, null) }
     }
 
     private fun pushFcmTokenToWeb(token: String) {

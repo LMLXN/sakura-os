@@ -14,6 +14,7 @@ export interface SakuraNativeBridge {
   requestIgnoreBatteryOptimizations(): void;
   openAppSettings(): void;
   setStatusBarDark(isDark: boolean): void;
+  getSafeAreaInsetsJson?(): string;
 }
 
 export interface NativePushConfigResponse {

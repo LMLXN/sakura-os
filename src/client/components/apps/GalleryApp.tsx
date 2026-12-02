@@ -744,7 +744,7 @@ export function GalleryApp({
       {selectedItem && (
         <div
           onClick={() => setSelectedItem(null)}
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xl flex flex-col items-center justify-between p-4 sm:p-6 animate-fade-in"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xl flex flex-col items-center justify-between pt-[calc(1rem+var(--safe-top))] pb-[calc(1rem+var(--safe-bottom))] px-4 sm:p-6 animate-fade-in"
         >
           <div
             onClick={(e) => e.stopPropagation()}

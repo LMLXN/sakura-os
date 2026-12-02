@@ -51,7 +51,7 @@ export function IdentityGate({ isDark, onToggleTheme, onSuccess }: IdentityGateP
         type="button"
         onClick={onToggleTheme}
         aria-label="切换浅色/深色主题"
-        className={`fixed top-5 right-5 px-3 py-1.5 rounded-full flex items-center gap-1.5 text-xs font-medium backdrop-blur-xl border active:scale-95 transition-all ${
+        className={`fixed top-[calc(1.25rem+var(--safe-top))] right-5 px-3 py-1.5 rounded-full flex items-center gap-1.5 text-xs font-medium backdrop-blur-xl border active:scale-95 transition-all ${
           isDark
             ? 'bg-[#2A1523]/75 border-pink-200/15 text-pink-100'
             : 'bg-white/75 border-white text-rose-500 shadow-sm'

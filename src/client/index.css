@@ -1,18 +1,29 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+:root {
+  --sakura-safe-top: 0px;
+  --sakura-safe-bottom: 0px;
+  --sakura-safe-left: 0px;
+  --sakura-safe-right: 0px;
+  --safe-top: max(var(--sakura-safe-top), env(safe-area-inset-top, 0px));
+  --safe-bottom: max(var(--sakura-safe-bottom), env(safe-area-inset-bottom, 0px));
+  --safe-left: max(var(--sakura-safe-left), env(safe-area-inset-left, 0px));
+  --safe-right: max(var(--sakura-safe-right), env(safe-area-inset-right, 0px));
+}
+
 @layer base {
   html,
   body {
     margin: 0;
-    background-color: #fff5f8;
+    background-color: #d9a9bf;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Helvetica Neue", sans-serif;
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior-y: none;
   }
   html.dark,
   html.dark body {
-    background-color: #180c15;
+    background-color: #120710;
   }
 }
 

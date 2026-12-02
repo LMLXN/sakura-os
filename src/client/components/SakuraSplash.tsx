@@ -611,7 +611,7 @@ export function SakuraSplash({
 
       {/* 底部跳过提示 */}
       <div
-        className={`fixed bottom-10 z-10 text-[11px] tracking-wider ${
+        className={`fixed bottom-[calc(2.5rem+var(--safe-bottom))] z-10 text-[11px] tracking-wider ${
           isDark ? 'text-pink-200/55' : 'text-rose-400/85'
         }`}
       >

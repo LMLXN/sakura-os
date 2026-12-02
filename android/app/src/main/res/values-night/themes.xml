@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.SakuraOS" parent="Theme.AppCompat.DayNight.NoActionBar">
-        <item name="android:windowBackground">@color/sakura_bg_dark</item>
-        <item name="android:statusBarColor">@color/sakura_bg_dark</item>
-        <item name="android:navigationBarColor">@color/sakura_bg_dark</item>
+        <item name="android:windowBackground">@color/sakura_backdrop_dark</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 </resources>

@@ -19,8 +19,8 @@ android {
         applicationId = "com.sakuraos.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
 
         buildConfigField("boolean", "FIREBASE_CONFIGURED", hasGoogleServices.toString())
         buildConfigField("String", "SITE_URL", "\"https://weiwei-lm-space.de5.net\"")

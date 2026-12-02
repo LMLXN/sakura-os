@@ -27,7 +27,9 @@ export function DesktopSkeleton({
   return (
     <main
       className={`relative z-10 mx-auto ${
-        isDesktop ? 'max-w-6xl px-5 pt-4 pb-28' : 'max-w-[520px] px-4 pt-4 pb-28'
+        isDesktop
+          ? 'max-w-6xl px-5 pt-4 pb-28'
+          : 'max-w-[520px] px-4 pt-[calc(1rem+var(--safe-top))] pb-[calc(7rem+var(--safe-bottom))]'
       } animate-pulse`}
     >
       {/* 顶栏骨架 */}

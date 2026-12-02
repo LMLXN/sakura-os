@@ -6,9 +6,9 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#F43F5E" />
+    <meta name="theme-color" content="#D9A9BF" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="SakuraOS" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />
@@ -19,11 +19,34 @@
         try {
           var theme = localStorage.getItem('sakuraos_theme');
           var root = document.documentElement;
+          var bg = theme === 'dark' ? '#120710' : '#D9A9BF';
           if (theme === 'dark') {
             root.classList.add('dark');
-            root.style.backgroundColor = '#180C15';
-          } else {
-            root.style.backgroundColor = '#FFF5F8';
+          }
+          root.style.backgroundColor = bg;
+          var metaTheme = document.querySelector('meta[name="theme-color"]');
+          if (metaTheme) {
+            metaTheme.setAttribute('content', bg);
+          }
+          if (window.SakuraNative && typeof window.SakuraNative.getSafeAreaInsetsJson === 'function') {
+            var rawInsets = window.SakuraNative.getSafeAreaInsetsJson();
+            if (rawInsets) {
+              var parsed = JSON.parse(rawInsets);
+              if (parsed && typeof parsed === 'object') {
+                if (typeof parsed.top === 'number' && isFinite(parsed.top)) {
+                  root.style.setProperty('--sakura-safe-top', Math.max(0, parsed.top) + 'px');
+                }
+                if (typeof parsed.bottom === 'number' && isFinite(parsed.bottom)) {
+                  root.style.setProperty('--sakura-safe-bottom', Math.max(0, parsed.bottom) + 'px');
+                }
+                if (typeof parsed.left === 'number' && isFinite(parsed.left)) {
+                  root.style.setProperty('--sakura-safe-left', Math.max(0, parsed.left) + 'px');
+                }
+                if (typeof parsed.right === 'number' && isFinite(parsed.right)) {
+                  root.style.setProperty('--sakura-safe-right', Math.max(0, parsed.right) + 'px');
+                }
+              }
+            }
           }
         } catch (e) {}
       })();
