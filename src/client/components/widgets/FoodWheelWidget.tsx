@@ -36,9 +36,64 @@ function buildSectorPath(cx: number, cy: number, r: number, startAngle: number, 
   return `M ${cx} ${cy} L ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${r} ${r} 0 ${largeArc} 0 ${end.x.toFixed(2)} ${end.y.toFixed(2)} Z`;
 }
 
+const WHEEL_CHAR_RULES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/螺蛳/, '螺'],
+  [/砂锅/, '砂'],
+  [/火锅/, '锅'],
+  [/寿喜烧|寿司/, '寿'],
+  [/烤肉|烧烤/, '烤'],
+  [/麻辣|辣子/, '辣'],
+  [/蘸水/, '蘸'],
+  [/锅贴/, '贴'],
+  [/烧麦/, '麦'],
+  [/汤包|肉包|小笼包|三丁包|包子/, '包'],
+  [/水饺|饺子|馄饨/, '饺'],
+  [/掉渣饼|煎饼|烧饼|手抓饼|饼/, '饼'],
+  [/滑蛋|炒蛋|蛋/, '蛋'],
+  [/拉面|汤面|拌面|炒面|浇头面|锅盖面|大排面|米线|面/, '面'],
+  [/粉丝|米粉|河粉|粉/, '粉'],
+  [/酸菜鱼|纸包鱼|烤鱼|鱼/, '鱼'],
+  [/牛腩|牛肉|牛排|牛/, '牛'],
+  [/羊肉|羊/, '羊'],
+  [/老鹅|鹅/, '鹅'],
+  [/鸭血|酱香鸭|烤鸭|鸭/, '鸭'],
+  [/黄焖鸡|海南鸡|三杯鸡|炸鸡|鸡/, '鸡'],
+  [/醋排|排骨|大排/, '排'],
+  [/肴肉|锅包肉|红烧肉|烧肉|里脊|肉/, '肉'],
+  [/煲仔饭|石锅拌饭|拌饭|铁板饭|盖浇饭|炒饭|饭/, '饭'],
+  [/粥/, '粥'],
+  [/小炒|炒/, '炒'],
+  [/冬阴功/, '泰'],
+  [/奶茶|早茶|茶/, '茶'],
+  [/菜/, '菜']
+];
+
+const REGION_PREFIX_RE =
+  /^(?:镇江|日式|泰式|川味|湘味|粤式|潮汕|顺德|海南|家常|精致|特色|实惠|手工|老字号)/;
+
 function getWheelChar(name: string): string {
   const trimmed = name.trim();
-  return trimmed ? Array.from(trimmed)[0] : '食';
+  if (!trimmed) return '食';
+
+  const afterOrigin =
+    trimmed
+      .split(/[·•:：—-]+/)
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .pop() ?? trimmed;
+
+  const primaryDish =
+    afterOrigin
+      .split(/[\/、]+/)
+      .map((part) => part.trim())
+      .find(Boolean) ?? afterOrigin;
+
+  for (const [pattern, char] of WHEEL_CHAR_RULES) {
+    if (pattern.test(primaryDish)) return char;
+  }
+
+  const stripped = primaryDish.replace(REGION_PREFIX_RE, '').trim() || primaryDish;
+  return Array.from(stripped)[0] ?? '食';
 }
 
 export function FoodWheelWidget({
