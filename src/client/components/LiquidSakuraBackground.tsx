@@ -1,80 +1,88 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 
 interface LiquidSakuraBackgroundProps {
   isDark: boolean;
 }
 
+interface Ripple {
+  x: number;
+  y: number;
+  bornAt: number;
+  maxRadius: number;
+}
+
 interface TrailPoint {
   x: number;
   y: number;
-  vx: number;
-  vy: number;
-  age: number;
+  bornAt: number;
   strength: number;
 }
 
-interface RippleWave {
-  x: number;
-  y: number;
-  age: number;
-  duration: number;
-  strength: number;
-}
+type ParticleKind = 'sand' | 'sequin' | 'star';
 
-interface SparkleParticle {
+interface QuicksandParticle {
+  kind: ParticleKind;
   x: number;
   y: number;
   vx: number;
   vy: number;
-  z: number;
   size: number;
   phase: number;
-  speed: number;
-  isStar: boolean;
-  toneIdx: number;
+  twinkleSpeed: number;
+  flipPhase: number;
+  flipSpeed: number;
+  spinAngle: number;
+  spinSpeed: number;
+  depth: number;
+  toneIndex: number;
+  baseAlpha: number;
 }
 
 const MAX_TRAIL = 10;
 const MAX_RIPPLES = 6;
+const PARTICLE_TOTAL = 115;
+const SAND_COUNT = 75;
+const SEQUIN_COUNT = 28;
 
-const VERTEX_SHADER_SRC = `
+const VERTEX_SHADER = `
 attribute vec2 aPosition;
 void main() {
   gl_Position = vec4(aPosition, 0.0, 1.0);
 }
 `;
 
-const FRAGMENT_SHADER_SRC = `
-#ifdef GL_FRAGMENT_PRECISION_HIGH
+const FRAGMENT_SHADER = `
 precision highp float;
-#else
-precision mediump float;
-#endif
 
 uniform vec2 uResolution;
 uniform float uTime;
 uniform float uDark;
-uniform vec2 uFlowOffset;
 uniform vec2 uTilt;
-uniform vec2 uTrailPos[${MAX_TRAIL}];
-uniform vec4 uTrailVel[${MAX_TRAIL}];
-uniform vec4 uRipples[${MAX_RIPPLES}];
+uniform vec2 uFlowOffset;
+uniform float uShake;
+uniform float uTrailCount;
+uniform vec3 uTrail[${MAX_TRAIL}];
+uniform float uRippleCount;
+uniform vec3 uRipples[${MAX_RIPPLES}];
 
-float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+
+vec2 hash2(vec2 p) {
+  p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
+  return fract(sin(p) * 43758.5453);
 }
 
 float noise(vec2 p) {
   vec2 i = floor(p);
   vec2 f = fract(p);
   vec2 u = f * f * (3.0 - 2.0 * f);
-  float a = hash21(i);
-  float b = hash21(i + vec2(1.0, 0.0));
-  float c = hash21(i + vec2(0.0, 1.0));
-  float d = hash21(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+  return mix(
+    mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+    mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
 }
 
 float fbm(vec2 p) {
@@ -89,101 +97,133 @@ float fbm(vec2 p) {
   return value;
 }
 
+float liquidField(vec2 coord, float t, float shakeAmt) {
+  vec2 shakeSwirl = vec2(
+    sin(coord.y * 4.5 + t * 4.2),
+    cos(coord.x * 4.5 - t * 3.8)
+  ) * shakeAmt * 0.22;
+
+  vec2 q = vec2(
+    fbm(coord + vec2(0.0, 0.0) + t * 0.14 + shakeSwirl),
+    fbm(coord + vec2(5.2, 1.3) - t * 0.11 - shakeSwirl)
+  );
+  vec2 r = vec2(
+    fbm(coord + 2.4 * q + vec2(1.7, 9.2) + t * 0.18),
+    fbm(coord + 2.4 * q + vec2(8.3, 2.8) - t * 0.14)
+  );
+  return fbm(coord + 1.9 * r);
+}
+
+float micaGlint(vec2 uv, float scale, vec2 drift, float timeVal, float tiltMag, float shakeVal) {
+  vec2 st = uv * scale + drift;
+  vec2 id = floor(st);
+  vec2 gv = fract(st) - 0.5;
+  vec2 rnd = hash2(id);
+  vec2 offset = (rnd - 0.5) * 0.58;
+  float dist = length(gv - offset);
+
+  float phase = rnd.x * 6.28318 + timeVal * (2.2 + rnd.y * 3.8) + dot(uTilt, rnd - 0.5) * 8.5 + shakeVal * 6.0;
+  float sparkle = pow(max(0.0, sin(phase)), 12.0);
+  float core = smoothstep(0.22, 0.015, dist);
+  return core * sparkle * step(0.42, rnd.y);
+}
+
 void main() {
   vec2 uv = gl_FragCoord.xy / uResolution.xy;
-  float aspect = uResolution.x / max(1.0, uResolution.y);
-  vec2 p = vec2((uv.x - 0.5) * aspect, uv.y - 0.5);
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  vec2 p = (uv - 0.5) * vec2(aspect, 1.0);
 
   vec2 interactUv = vec2(0.0);
   float rippleGlow = 0.0;
-  float swirlSheen = 0.0;
 
-  // 鼠标 / 手指搅动液态漩涡
   for (int i = 0; i < ${MAX_TRAIL}; i++) {
-    vec4 tv = uTrailVel[i];
-    if (tv.w > 0.001) {
-      vec2 delta = vec2((uv.x - uTrailPos[i].x) * aspect, uv.y - uTrailPos[i].y);
-      float d2 = dot(delta, delta);
-      float radius = 0.022;
-      float falloff = exp(-d2 / radius) * tv.w * exp(-tv.z * 1.45);
-      vec2 tangent = vec2(-delta.y, delta.x);
-      interactUv += (tv.xy * 0.42 + tangent * length(tv.xy) * 1.35) * falloff;
-      swirlSheen += falloff * 0.35;
+    if (float(i) < uTrailCount) {
+      vec3 tp = uTrail[i];
+      vec2 tpNorm = (tp.xy - 0.5) * vec2(aspect, 1.0);
+      vec2 diff = p - tpNorm;
+      float d = length(diff);
+      float influence = exp(-d * 4.8) * tp.z;
+      vec2 swirl = vec2(-diff.y, diff.x) * 0.8 + diff * 0.35;
+      interactUv += swirl * influence * 0.42;
     }
   }
 
-  // 点击 / 触摸淡淡水波折射与柔光波峰
   for (int i = 0; i < ${MAX_RIPPLES}; i++) {
-    vec4 rp = uRipples[i];
-    if (rp.w > 0.001) {
-      vec2 delta = vec2((uv.x - rp.x) * aspect, uv.y - rp.y);
-      float dist = length(delta) + 0.0001;
-      float waveRadius = rp.z * 0.46;
-      float band = dist - waveRadius;
-      float env = exp(-band * band * 260.0) * (1.0 - smoothstep(0.0, 1.0, rp.z)) * rp.w;
-      vec2 dir = delta / dist;
-      float wave = sin(band * 48.0);
-      interactUv += dir * wave * env * 0.022;
-      rippleGlow += max(0.0, wave) * env * 0.65;
+    if (float(i) < uRippleCount) {
+      vec3 rp = uRipples[i];
+      vec2 rpNorm = (rp.xy - 0.5) * vec2(aspect, 1.0);
+      vec2 diff = p - rpNorm;
+      float d = length(diff);
+      float progress = rp.z;
+      float radius = progress * 0.72;
+      float ring = exp(-pow((d - radius) * 28.0, 2.0)) * (1.0 - progress);
+      float innerRing = exp(-pow((d - radius * 0.62) * 34.0, 2.0)) * (1.0 - progress) * 0.6;
+      vec2 dir = diff / max(d, 0.001);
+      interactUv += dir * (ring + innerRing) * 0.055;
+      rippleGlow += (ring * 0.45 + innerRing * 0.25);
     }
   }
 
-  vec2 baseCoord = p * 1.55 + uFlowOffset + interactUv * 1.65;
+  float t = uTime * 0.48;
+  float shakeAmt = clamp(uShake, 0.0, 1.6);
+  vec2 baseCoord = p * 1.75 + uFlowOffset + uTilt * 0.36 + interactUv * 2.1;
 
-  // 双层域翘曲 FBM 营造丝绸柔粉流光质感
-  vec2 q = vec2(
-    fbm(baseCoord + vec2(0.0, 0.0) + uTime * 0.035),
-    fbm(baseCoord + vec2(5.2, 1.3) - uTime * 0.028)
-  );
-  vec2 r = vec2(
-    fbm(baseCoord + 1.85 * q + vec2(1.7, 9.2) + uTime * 0.042 + uTilt * 0.22),
-    fbm(baseCoord + 1.85 * q + vec2(8.3, 2.8) - uTime * 0.036 - uTilt * 0.18)
-  );
-  float f = fbm(baseCoord + 1.55 * r);
+  float f = liquidField(baseCoord, t, shakeAmt);
+  float eps = 0.032;
+  float fx = liquidField(baseCoord + vec2(eps, 0.0), t, shakeAmt);
+  float fy = liquidField(baseCoord + vec2(0.0, eps), t, shakeAmt);
+  vec2 waveGrad = vec2(fx - f, fy - f) / eps;
 
-  float silkMix = clamp(f * 1.15 + length(q) * 0.14, 0.0, 1.0);
-  float fold = clamp(r.x * 0.65 + r.y * 0.35, 0.0, 1.0);
+  // Fine pearlescent quicksand ripple striations flowing along wave gradient
+  float sandFlow = fbm(baseCoord * 2.35 + waveGrad * 0.28 + uFlowOffset * 0.45 + t * 0.22);
+  float waveBand = sin((f * 7.5 + sandFlow * 4.0) - t * 1.4) * 0.5 + 0.5;
 
-  // 浅色丝绸柔粉调色板
-  vec3 lightCream = vec3(1.0, 0.969, 0.980);
-  vec3 lightSakura = vec3(0.988, 0.812, 0.910);
-  vec3 lightPeach = vec3(0.996, 0.804, 0.827);
-  vec3 lightBlush = vec3(0.976, 0.659, 0.831);
-  vec3 lightLilac = vec3(0.953, 0.910, 1.0);
+  // Specular highlights along liquid crests driven by phone tilt
+  vec2 lightDir = normalize(vec2(-0.55, 0.72) + uTilt * 0.65);
+  float ridgeSpec = pow(max(0.0, dot(normalize(waveGrad + vec2(0.001)), lightDir)), 3.2);
+  float silkCrest = smoothstep(0.55, 0.96, f) * 0.45 + ridgeSpec * (0.28 + shakeAmt * 0.16);
 
-  vec3 lightCol = mix(lightCream, lightSakura, smoothstep(0.18, 0.65, silkMix));
-  lightCol = mix(lightCol, lightPeach, smoothstep(0.35, 0.82, fold) * 0.65);
-  lightCol = mix(lightCol, lightBlush, smoothstep(0.58, 0.96, f) * 0.42);
-  lightCol = mix(lightCol, lightLilac, smoothstep(0.2, 0.75, q.y) * 0.32);
+  // Light mode: pearlescent sakura quicksand & rose-gold champagne palette
+  vec3 lightBase = vec3(0.996, 0.945, 0.968);
+  vec3 lightRose = vec3(0.992, 0.835, 0.906);
+  vec3 lightBlush = vec3(0.965, 0.695, 0.832);
+  vec3 lightGold = vec3(0.998, 0.915, 0.865);
 
-  // 丝绸柔光高光带（受倾斜角与搅动微调）
-  float highlightBand = smoothstep(0.55, 0.92, f * 0.65 + fold * 0.45 + dot(uTilt, p) * 0.12);
-  lightCol += vec3(0.06, 0.04, 0.05) * highlightBand;
-  lightCol += vec3(0.09, 0.05, 0.07) * min(0.6, swirlSheen + rippleGlow);
+  vec3 lightCol = mix(lightBase, lightRose, smoothstep(0.18, 0.68, f));
+  lightCol = mix(lightCol, lightBlush, smoothstep(0.46, 0.92, sandFlow) * 0.62);
+  lightCol = mix(lightCol, lightGold, waveBand * 0.24 + silkCrest * 0.45);
+  lightCol += vec3(1.0, 0.96, 0.98) * (silkCrest * 0.24 + rippleGlow * 0.22);
 
-  // 深色夜樱星河液态调色板
-  vec3 darkBase = vec3(0.086, 0.035, 0.071);
-  vec3 darkPlum = vec3(0.180, 0.067, 0.149);
-  vec3 darkVelvet = vec3(0.310, 0.094, 0.243);
-  vec3 darkRose = vec3(0.533, 0.149, 0.357);
-  vec3 darkSheen = vec3(0.847, 0.353, 0.557);
+  // Dark mode: velvet plum quicksand with rose-gold & champagne shimmer
+  vec3 darkBase = vec3(0.086, 0.043, 0.075);
+  vec3 darkPlum = vec3(0.195, 0.078, 0.165);
+  vec3 darkMagenta = vec3(0.355, 0.118, 0.255);
+  vec3 darkChampagne = vec3(0.585, 0.295, 0.415);
 
-  vec3 darkCol = mix(darkBase, darkPlum, smoothstep(0.15, 0.62, silkMix));
-  darkCol = mix(darkCol, darkVelvet, smoothstep(0.32, 0.84, fold) * 0.78);
-  darkCol = mix(darkCol, darkRose, smoothstep(0.55, 0.95, f) * 0.52);
-  darkCol = mix(darkCol, darkSheen, highlightBand * 0.24);
-  darkCol += vec3(0.32, 0.14, 0.24) * min(0.7, swirlSheen + rippleGlow);
+  vec3 darkCol = mix(darkBase, darkPlum, smoothstep(0.20, 0.72, f));
+  darkCol = mix(darkCol, darkMagenta, smoothstep(0.44, 0.90, sandFlow) * 0.66);
+  darkCol = mix(darkCol, darkChampagne, waveBand * 0.20 + silkCrest * 0.48);
+  darkCol += vec3(0.98, 0.72, 0.85) * (silkCrest * 0.20 + rippleGlow * 0.24);
 
-  vec3 finalCol = mix(lightCol, darkCol, uDark);
-  gl_FragColor = vec4(clamp(finalCol, 0.0, 1.0), 1.0);
+  vec3 color = mix(lightCol, darkCol, uDark);
+
+  // GPU micro-mica cellular sparkle glint inside the quicksand stream
+  float tiltMag = length(uTilt);
+  float mica1 = micaGlint(p, 26.0, uFlowOffset * 1.45 + waveGrad * 0.18, uTime, tiltMag, shakeAmt);
+  float mica2 = micaGlint(p, 44.0, uFlowOffset * 1.95 - waveGrad * 0.12 + vec2(3.7, 1.9), uTime * 1.25, tiltMag, shakeAmt);
+  float micaTotal = mica1 * 0.75 + mica2 * 0.55;
+  vec3 micaColor = mix(vec3(1.0, 0.95, 0.90), vec3(1.0, 0.84, 0.94), uDark);
+  color += micaColor * micaTotal * mix(0.26, 0.42, uDark) * (1.0 + tiltMag * 0.35 + shakeAmt * 0.45);
+
+  // Subtle corner vignette / sheen
+  float vignette = 1.0 - dot(p * 0.52, p * 0.52) * 0.18;
+  color *= vignette;
+
+  gl_FragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
 }
 `;
 
-function compileShader(
-  gl: WebGLRenderingContext,
-  type: number,
-  source: string
-): WebGLShader | null {
+function compileShader(gl: WebGLRenderingContext, type: number, source: string): WebGLShader | null {
   const shader = gl.createShader(type);
   if (!shader) return null;
   gl.shaderSource(shader, source);
@@ -195,26 +235,17 @@ function compileShader(
   return shader;
 }
 
-function createProgram(gl: WebGLRenderingContext): WebGLProgram | null {
-  const vs = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER_SRC);
-  const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER_SRC);
-  if (!vs || !fs) {
-    if (vs) gl.deleteShader(vs);
-    if (fs) gl.deleteShader(fs);
-    return null;
-  }
+function createProgram(gl: WebGLRenderingContext, vsSrc: string, fsSrc: string): WebGLProgram | null {
+  const vs = compileShader(gl, gl.VERTEX_SHADER, vsSrc);
+  const fs = compileShader(gl, gl.FRAGMENT_SHADER, fsSrc);
+  if (!vs || !fs) return null;
   const program = gl.createProgram();
-  if (!program) {
-    gl.deleteShader(vs);
-    gl.deleteShader(fs);
-    return null;
-  }
+  if (!program) return null;
   gl.attachShader(program, vs);
   gl.attachShader(program, fs);
   gl.linkProgram(program);
   gl.deleteShader(vs);
   gl.deleteShader(fs);
-
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
     gl.deleteProgram(program);
     return null;
@@ -222,61 +253,64 @@ function createProgram(gl: WebGLRenderingContext): WebGLProgram | null {
   return program;
 }
 
-function createSparkles(width: number, height: number): SparkleParticle[] {
-  const particles: SparkleParticle[] = [];
-  const total = 47; // 38 细碎微闪光点 + 9 四角星芒
-  for (let i = 0; i < total; i++) {
-    const isStar = i < 9;
+function createParticles(width: number, height: number): QuicksandParticle[] {
+  const particles: QuicksandParticle[] = [];
+  for (let i = 0; i < PARTICLE_TOTAL; i++) {
+    let kind: ParticleKind = 'sand';
+    if (i >= SAND_COUNT + SEQUIN_COUNT) {
+      kind = 'star';
+    } else if (i >= SAND_COUNT) {
+      kind = 'sequin';
+    }
+
+    const size =
+      kind === 'sand'
+        ? 0.9 + Math.random() * 1.45
+        : kind === 'sequin'
+          ? 2.6 + Math.random() * 2.4
+          : 2.2 + Math.random() * 2.1;
+
     particles.push({
+      kind,
       x: Math.random() * width,
       y: Math.random() * height,
-      vx: (Math.random() - 0.5) * 8,
-      vy: -4 - Math.random() * 8,
-      z: 0.35 + Math.random() * 0.65,
-      size: isStar ? 4.2 + Math.random() * 3.8 : 1.3 + Math.random() * 2.1,
+      vx: (Math.random() - 0.5) * (kind === 'sand' ? 14 : 10),
+      vy: (Math.random() - 0.5) * (kind === 'sand' ? 14 : 10),
+      size,
       phase: Math.random() * Math.PI * 2,
-      speed: 1.4 + Math.random() * 1.8,
-      isStar,
-      toneIdx: i % 3
+      twinkleSpeed: kind === 'sand' ? 1.8 + Math.random() * 3.0 : 1.3 + Math.random() * 2.2,
+      flipPhase: Math.random() * Math.PI * 2,
+      flipSpeed: 2.2 + Math.random() * 3.6,
+      spinAngle: Math.random() * Math.PI * 2,
+      spinSpeed: (Math.random() - 0.5) * 2.2,
+      depth: kind === 'sand' ? 0.55 + Math.random() * 0.75 : kind === 'sequin' ? 0.95 + Math.random() * 0.85 : 0.7 + Math.random() * 0.6,
+      toneIndex: Math.floor(Math.random() * 4),
+      baseAlpha: kind === 'sand' ? 0.42 + Math.random() * 0.38 : kind === 'sequin' ? 0.55 + Math.random() * 0.38 : 0.45 + Math.random() * 0.4,
     });
   }
   return particles;
 }
 
-function drawFourPointStar(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  radius: number,
-  rotation: number
-) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(rotation);
+function drawFourPointStar(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
   ctx.beginPath();
-  const inner = radius * 0.24;
-  for (let i = 0; i < 8; i++) {
-    const angle = (i * Math.PI) / 4;
-    const r = i % 2 === 0 ? radius : inner;
-    const px = Math.cos(angle) * r;
-    const py = Math.sin(angle) * r;
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  }
+  ctx.moveTo(x, y - r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.quadraticCurveTo(x, y, x, y + r);
+  ctx.quadraticCurveTo(x, y, x - r, y);
+  ctx.quadraticCurveTo(x, y, x, y - r);
   ctx.closePath();
   ctx.fill();
-  ctx.restore();
+}
+
+function clamp(val: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, val));
 }
 
 export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) {
   const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const fxCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const isDarkRef = useRef(isDark);
-  const [webglUnavailable, setWebglUnavailable] = useState(false);
-
-  useEffect(() => {
-    isDarkRef.current = isDark;
-  }, [isDark]);
+  isDarkRef.current = isDark;
 
   useEffect(() => {
     const glCanvas = glCanvasRef.current;
@@ -286,486 +320,602 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
     const fxCtx = fxCanvas.getContext('2d');
     if (!fxCtx) return;
 
-    const reducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
-    let width = Math.max(1, window.innerWidth);
-    let height = Math.max(1, window.innerHeight);
-    let qualityScale = 0.85;
-
-    // WebGL 上下文初始化（不支持时安全降级到 CSS 渐变底图 + 2D 星尘水波）
+    // Setup WebGL context with graceful fallback
     let gl: WebGLRenderingContext | null = null;
-    let glProgram: WebGLProgram | null = null;
-    let glBuffer: WebGLBuffer | null = null;
-
-    let uResolutionLoc: WebGLUniformLocation | null = null;
-    let uTimeLoc: WebGLUniformLocation | null = null;
-    let uDarkLoc: WebGLUniformLocation | null = null;
-    let uFlowOffsetLoc: WebGLUniformLocation | null = null;
-    let uTiltLoc: WebGLUniformLocation | null = null;
-    let uTrailPosLoc: WebGLUniformLocation | null = null;
-    let uTrailVelLoc: WebGLUniformLocation | null = null;
-    let uRipplesLoc: WebGLUniformLocation | null = null;
-
+    let program: WebGLProgram | null = null;
     try {
-      gl =
-        (glCanvas.getContext('webgl', {
-          alpha: false,
-          antialias: false,
-          depth: false,
-          stencil: false,
-          powerPreference: 'low-power'
-        }) as WebGLRenderingContext | null) ||
-        (glCanvas.getContext('experimental-webgl') as WebGLRenderingContext | null);
-
+      gl = glCanvas.getContext('webgl', {
+        alpha: false,
+        antialias: false,
+        depth: false,
+        stencil: false,
+        powerPreference: 'low-power',
+      });
       if (gl) {
-        glProgram = createProgram(gl);
-        if (glProgram) {
-          gl.useProgram(glProgram);
-          glBuffer = gl.createBuffer();
-          gl.bindBuffer(gl.ARRAY_BUFFER, glBuffer);
+        program = createProgram(gl, VERTEX_SHADER, FRAGMENT_SHADER);
+        if (program) {
+          gl.useProgram(program);
+          const buffer = gl.createBuffer();
+          gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
           gl.bufferData(
             gl.ARRAY_BUFFER,
             new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
             gl.STATIC_DRAW
           );
-          const posLoc = gl.getAttribLocation(glProgram, 'aPosition');
+          const posLoc = gl.getAttribLocation(program, 'aPosition');
           gl.enableVertexAttribArray(posLoc);
           gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
-
-          uResolutionLoc = gl.getUniformLocation(glProgram, 'uResolution');
-          uTimeLoc = gl.getUniformLocation(glProgram, 'uTime');
-          uDarkLoc = gl.getUniformLocation(glProgram, 'uDark');
-          uFlowOffsetLoc = gl.getUniformLocation(glProgram, 'uFlowOffset');
-          uTiltLoc = gl.getUniformLocation(glProgram, 'uTilt');
-          uTrailPosLoc = gl.getUniformLocation(glProgram, 'uTrailPos[0]');
-          uTrailVelLoc = gl.getUniformLocation(glProgram, 'uTrailVel[0]');
-          uRipplesLoc = gl.getUniformLocation(glProgram, 'uRipples[0]');
-        } else {
-          gl = null;
         }
       }
     } catch {
       gl = null;
+      program = null;
     }
 
-    if (!gl) {
-      setWebglUnavailable(true);
-    }
+    const uResolutionLoc = gl && program ? gl.getUniformLocation(program, 'uResolution') : null;
+    const uTimeLoc = gl && program ? gl.getUniformLocation(program, 'uTime') : null;
+    const uDarkLoc = gl && program ? gl.getUniformLocation(program, 'uDark') : null;
+    const uTiltLoc = gl && program ? gl.getUniformLocation(program, 'uTilt') : null;
+    const uFlowOffsetLoc = gl && program ? gl.getUniformLocation(program, 'uFlowOffset') : null;
+    const uShakeLoc = gl && program ? gl.getUniformLocation(program, 'uShake') : null;
+    const uTrailCountLoc = gl && program ? gl.getUniformLocation(program, 'uTrailCount') : null;
+    const uTrailLoc = gl && program ? gl.getUniformLocation(program, 'uTrail') : null;
+    const uRippleCountLoc = gl && program ? gl.getUniformLocation(program, 'uRippleCount') : null;
+    const uRipplesLoc = gl && program ? gl.getUniformLocation(program, 'uRipples') : null;
 
-    const handleContextLost = (e: Event) => {
-      e.preventDefault();
-      gl = null;
-      setWebglUnavailable(true);
-    };
-    glCanvas.addEventListener('webglcontextlost', handleContextLost);
+    let width = window.innerWidth || 1;
+    let height = window.innerHeight || 1;
+    let glDpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    let fxDpr = Math.min(window.devicePixelRatio || 1, 2);
+    let particles = createParticles(width, height);
+    let downgraded = false;
 
-    const resizeCanvases = () => {
-      width = Math.max(1, window.innerWidth);
-      height = Math.max(1, window.innerHeight);
-      const dpr = window.devicePixelRatio || 1;
-      const fxDpr = Math.min(dpr, 2);
+    const resize = () => {
+      const prevW = width;
+      const prevH = height;
+      width = window.innerWidth || 1;
+      height = window.innerHeight || 1;
 
-      fxCanvas.width = Math.round(width * fxDpr);
-      fxCanvas.height = Math.round(height * fxDpr);
-      fxCtx.setTransform(fxDpr, 0, 0, fxDpr, 0, 0);
+      const scaleGl = downgraded ? 0.65 : 1;
+      glDpr = Math.min(window.devicePixelRatio || 1, 1.5) * scaleGl;
+      fxDpr = Math.min(window.devicePixelRatio || 1, 2);
 
+      glCanvas.width = Math.max(1, Math.floor(width * glDpr));
+      glCanvas.height = Math.max(1, Math.floor(height * glDpr));
+      glCanvas.style.width = `${width}px`;
+      glCanvas.style.height = `${height}px`;
       if (gl) {
-        const glScale = Math.min(dpr, 1.25) * qualityScale;
-        glCanvas.width = Math.max(1, Math.round(width * glScale));
-        glCanvas.height = Math.max(1, Math.round(height * glScale));
         gl.viewport(0, 0, glCanvas.width, glCanvas.height);
       }
+
+      fxCanvas.width = Math.max(1, Math.floor(width * fxDpr));
+      fxCanvas.height = Math.max(1, Math.floor(height * fxDpr));
+      fxCanvas.style.width = `${width}px`;
+      fxCanvas.style.height = `${height}px`;
+      fxCtx.setTransform(fxDpr, 0, 0, fxDpr, 0, 0);
+
+      for (const s of particles) {
+        s.x = (s.x / Math.max(prevW, 1)) * width;
+        s.y = (s.y / Math.max(prevH, 1)) * height;
+      }
     };
+    resize();
 
-    resizeCanvases();
-
-    const sparkles = createSparkles(width, height);
-    const trail: TrailPoint[] = [];
-    const ripples: RippleWave[] = [];
-
-    const trailPosArr = new Float32Array(MAX_TRAIL * 2);
-    const trailVelArr = new Float32Array(MAX_TRAIL * 4);
-    const ripplesArr = new Float32Array(MAX_RIPPLES * 4);
-
-    // 陀螺仪倾斜状态（自动校准初始握持角）
-    let baseBeta: number | null = null;
-    let baseGamma: number | null = null;
+    // Physical tilt, flow & shake state
     let targetTiltX = 0;
     let targetTiltY = 0;
     let smoothTiltX = 0;
     let smoothTiltY = 0;
+    let baseBeta: number | null = null;
+    let lastOrientationTs = 0;
     let flowX = 0;
     let flowY = 0;
-    let smoothDark = isDarkRef.current ? 1 : 0;
+    let shakeEnergy = 0;
+    let darkBlend = isDarkRef.current ? 1 : 0;
 
-    // 鼠标 / 触控移动追踪
-    let lastPtrX = -1;
-    let lastPtrY = -1;
-    let lastPtrMs = 0;
-    let lastRippleMs = 0;
-    let sensorPermissionRequested = false;
+    // Last linear gravity fallback sample for shake detection when acceleration lacks data
+    let lastGravityX = 0;
+    let lastGravityY = 0;
+    let lastGravityZ = 0;
+    let hasGravitySample = false;
+
+    const ripples: Ripple[] = [];
+    const trails: TrailPoint[] = [];
+    let lastPointerX = 0.5;
+    let lastPointerY = 0.5;
+    let hasPointer = false;
+    let pointerStirX = 0;
+    let pointerStirY = 0;
+
+    let gyroRequested = false;
+    const requestSensorPermissionsOnce = () => {
+      if (gyroRequested) return;
+      gyroRequested = true;
+
+      const DeviceOrient = window.DeviceOrientationEvent as
+        | (typeof DeviceOrientationEvent & { requestPermission?: () => Promise<string> })
+        | undefined;
+      if (DeviceOrient && typeof DeviceOrient.requestPermission === 'function') {
+        DeviceOrient.requestPermission().catch(() => {});
+      }
+
+      const DeviceMot = window.DeviceMotionEvent as
+        | (typeof DeviceMotionEvent & { requestPermission?: () => Promise<string> })
+        | undefined;
+      if (DeviceMot && typeof DeviceMot.requestPermission === 'function') {
+        DeviceMot.requestPermission().catch(() => {});
+      }
+    };
 
     const handleDeviceOrientation = (ev: DeviceOrientationEvent) => {
       if (ev.beta === null || ev.gamma === null) return;
-      if (baseBeta === null || baseGamma === null) {
-        baseBeta = ev.beta;
-        baseGamma = ev.gamma;
+      lastOrientationTs = performance.now();
+
+      if (baseBeta === null) {
+        // Clamp neutral holding angle so flat/vertical starts both tilt naturally
+        baseBeta = clamp(ev.beta, 20, 62);
       }
 
-      // 缓慢自适应长期握持角度，避免突然换姿势后一直偏移
-      baseBeta += (ev.beta - baseBeta) * 0.004;
-      baseGamma += (ev.gamma - baseGamma) * 0.004;
-
-      let dx = (ev.gamma - baseGamma) / 28;
-      let dy = (ev.beta - baseBeta) / 28;
+      // No baseGamma erosion: keep neutral roll fixed at 0° for true physical tilt
+      const rawGamma = clamp(ev.gamma / 18, -1.35, 1.35);
+      const rawBeta = clamp((ev.beta - (baseBeta ?? 42)) / 20, -1.35, 1.35);
 
       const angle = window.screen?.orientation?.angle ?? 0;
+      let dx = rawGamma;
+      let dy = rawBeta;
       if (angle === 90) {
-        const t = dx;
-        dx = -dy;
-        dy = t;
+        dx = rawBeta;
+        dy = -rawGamma;
       } else if (angle === -90 || angle === 270) {
-        const t = dx;
-        dx = dy;
-        dy = -t;
+        dx = -rawBeta;
+        dy = rawGamma;
       }
 
-      targetTiltX = Math.max(-1, Math.min(1, dx));
-      targetTiltY = Math.max(-1, Math.min(1, dy));
+      targetTiltX = clamp(dx, -1.35, 1.35);
+      targetTiltY = clamp(dy, -1.35, 1.35);
     };
 
-    const requestSensorPermissionIfNeeded = () => {
-      if (sensorPermissionRequested) return;
-      sensorPermissionRequested = true;
-      const devEvt = window.DeviceOrientationEvent as
-        | (typeof DeviceOrientationEvent & { requestPermission?: () => Promise<string> })
-        | undefined;
-      if (devEvt && typeof devEvt.requestPermission === 'function') {
-        void devEvt.requestPermission().catch(() => {
-          // 忽略用户拒绝或非 iOS 环境异常
-        });
+    const handleDeviceMotion = (ev: DeviceMotionEvent) => {
+      const now = performance.now();
+
+      // Shake turbulence detection via linear acceleration (or high-pass delta on gravity)
+      const acc = ev.acceleration;
+      if (acc && acc.x !== null && acc.y !== null && acc.z !== null) {
+        const mag = Math.hypot(acc.x, acc.y, acc.z);
+        if (mag > 4.5) {
+          shakeEnergy = Math.min(1.6, shakeEnergy + (mag - 4.5) * 0.085);
+        }
+      }
+
+      // Gravity fallback if deviceorientation is unavailable or stale
+      const grav = ev.accelerationIncludingGravity;
+      if (grav && grav.x !== null && grav.y !== null && grav.z !== null) {
+        if (hasGravitySample && (!acc || acc.x === null)) {
+          const delta = Math.hypot(grav.x - lastGravityX, grav.y - lastGravityY, grav.z - lastGravityZ);
+          if (delta > 4.5) {
+            shakeEnergy = Math.min(1.6, shakeEnergy + (delta - 4.5) * 0.07);
+          }
+        }
+        lastGravityX = grav.x;
+        lastGravityY = grav.y;
+        lastGravityZ = grav.z;
+        hasGravitySample = true;
+
+        if (now - lastOrientationTs > 350) {
+          const gx = clamp(-grav.x / 5.5, -1.35, 1.35);
+          const gy = clamp((grav.y - 4.5) / 5.5, -1.35, 1.35);
+          const angle = window.screen?.orientation?.angle ?? 0;
+          if (angle === 90) {
+            targetTiltX = gy;
+            targetTiltY = -gx;
+          } else if (angle === -90 || angle === 270) {
+            targetTiltX = -gy;
+            targetTiltY = gx;
+          } else {
+            targetTiltX = gx;
+            targetTiltY = gy;
+          }
+        }
       }
     };
 
     const handlePointerMove = (ev: PointerEvent) => {
-      const now = performance.now();
-      if (lastPtrX < 0) {
-        lastPtrX = ev.clientX;
-        lastPtrY = ev.clientY;
-        lastPtrMs = now;
-        return;
-      }
+      if (ev.pointerType !== 'mouse' && ev.pointerType !== 'pen') return;
+      const nx = ev.clientX / Math.max(width, 1);
+      const ny = 1 - ev.clientY / Math.max(height, 1);
 
-      const dtMs = Math.max(8, now - lastPtrMs);
-      const dx = ev.clientX - lastPtrX;
-      const dy = ev.clientY - lastPtrY;
-      const dist = Math.hypot(dx, dy);
-      if (dist < 4) return;
-
-      lastPtrX = ev.clientX;
-      lastPtrY = ev.clientY;
-      lastPtrMs = now;
-
-      const vx = Math.max(-1.6, Math.min(1.6, (dx / width) * (1000 / dtMs) * 0.45));
-      const vy = Math.max(-1.6, Math.min(1.6, (dy / height) * (1000 / dtMs) * 0.45));
-      const strength = Math.min(1.0, dist / 28);
-
-      trail.unshift({
-        x: ev.clientX / width,
-        y: 1.0 - ev.clientY / height,
-        vx,
-        vy: -vy,
-        age: 0,
-        strength
-      });
-      if (trail.length > MAX_TRAIL) trail.pop();
-
-      // 轻柔搅动附近星尘微粒
-      const pixelVx = Math.max(-180, Math.min(180, (dx / dtMs) * 180));
-      const pixelVy = Math.max(-180, Math.min(180, (dy / dtMs) * 180));
-      for (const sp of sparkles) {
-        const sdx = sp.x - ev.clientX;
-        const sdy = sp.y - ev.clientY;
-        const d2 = sdx * sdx + sdy * sdy;
-        if (d2 < 16000) {
-          const factor = (1 - Math.sqrt(d2) / 126) * 0.24 * sp.z;
-          sp.vx += (pixelVx - sdy * 0.35) * factor;
-          sp.vy += (pixelVy + sdx * 0.35) * factor;
+      if (hasPointer) {
+        const vx = nx - lastPointerX;
+        const vy = ny - lastPointerY;
+        const speed = Math.min(Math.hypot(vx, vy) * 24, 1.2);
+        if (speed > 0.015) {
+          trails.unshift({ x: nx, y: ny, bornAt: performance.now(), strength: speed });
+          if (trails.length > MAX_TRAIL) trails.pop();
+          pointerStirX += vx * 22;
+          pointerStirY += -vy * 22;
         }
       }
+      lastPointerX = nx;
+      lastPointerY = ny;
+      hasPointer = true;
     };
 
     const handlePointerDown = (ev: PointerEvent) => {
-      requestSensorPermissionIfNeeded();
-      const now = performance.now();
-      if (now - lastRippleMs < 90) return;
-      lastRippleMs = now;
+      requestSensorPermissionsOnce();
 
+      const now = performance.now();
       ripples.unshift({
-        x: ev.clientX,
-        y: ev.clientY,
-        age: 0,
-        duration: 1.25,
-        strength: 0.9
+        x: ev.clientX / Math.max(width, 1),
+        y: ev.clientY / Math.max(height, 1),
+        bornAt: now,
+        maxRadius: Math.min(width, height) * 0.24 + 90,
       });
       if (ripples.length > MAX_RIPPLES) ripples.pop();
+
+      if (ev.pointerType === 'touch') {
+        const nx = ev.clientX / Math.max(width, 1);
+        const ny = 1 - ev.clientY / Math.max(height, 1);
+        trails.unshift({ x: nx, y: ny, bornAt: now, strength: 0.75 });
+        if (trails.length > MAX_TRAIL) trails.pop();
+      }
     };
 
-    window.addEventListener('resize', resizeCanvases, { passive: true });
+    window.addEventListener('resize', resize, { passive: true });
     window.addEventListener('deviceorientation', handleDeviceOrientation, { passive: true });
+    window.addEventListener('devicemotion', handleDeviceMotion, { passive: true });
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('pointerdown', handlePointerDown, { passive: true });
 
     let rafId = 0;
-    let running = !document.hidden;
-    let lastFrameMs = performance.now();
-    let elapsedTime = 0;
-    let slowAccumMs = 0;
-    let avgFrameMs = 16.7;
-    let downgraded = false;
+    let isVisible = document.visibilityState !== 'hidden';
+    let lastTime = performance.now();
+    let elapsed = 0;
+    let fpsFrames = 0;
+    let fpsStart = performance.now();
 
-    const tick = (now: number) => {
-      if (!running) return;
-      const rawDtMs = now - lastFrameMs;
-      lastFrameMs = now;
-      const dt = Math.min(0.05, Math.max(0.001, rawDtMs / 1000));
-      const motionScale = reducedMotion ? 0.25 : 1.0;
+    const trailVecArray = new Float32Array(MAX_TRAIL * 3);
+    const rippleVecArray = new Float32Array(MAX_RIPPLES * 3);
 
-      // 低帧率自适应降阶保护移动端续航与流畅度
-      if (!downgraded && gl && rawDtMs > 5 && rawDtMs < 200) {
-        avgFrameMs = avgFrameMs * 0.92 + rawDtMs * 0.08;
-        if (avgFrameMs > 38) {
-          slowAccumMs += rawDtMs;
-          if (slowAccumMs > 1500) {
-            downgraded = true;
-            qualityScale = 0.55;
-            resizeCanvases();
-          }
-        } else {
-          slowAccumMs = Math.max(0, slowAccumMs - rawDtMs * 0.5);
-        }
+    const drawFallbackGradient = () => {
+      const dark = isDarkRef.current;
+      const grad = fxCtx.createLinearGradient(0, 0, width, height);
+      if (dark) {
+        grad.addColorStop(0, '#160b13');
+        grad.addColorStop(0.5, '#2b1224');
+        grad.addColorStop(1, '#120810');
+      } else {
+        grad.addColorStop(0, '#fef1f6');
+        grad.addColorStop(0.5, '#fce1ec');
+        grad.addColorStop(1, '#fdf6f9');
       }
+      fxCtx.fillStyle = grad;
+      fxCtx.fillRect(0, 0, width, height);
+    };
 
-      elapsedTime += dt * motionScale;
-      smoothTiltX += (targetTiltX - smoothTiltX) * Math.min(1, dt * 4.2);
-      smoothTiltY += (targetTiltY - smoothTiltY) * Math.min(1, dt * 4.2);
+    const step = (now: number) => {
+      if (!isVisible) return;
+
+      const rawDt = (now - lastTime) / 1000;
+      const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
+      lastTime = now;
+
+      const motionScale = prefersReducedMotion ? 0.2 : 1;
+      elapsed += dt * motionScale;
+
+      // Smoothly track phone tilt & mouse stir & shake decay
+      const tiltLerp = Math.min(1, dt * 7.5);
+      smoothTiltX += (targetTiltX - smoothTiltX) * tiltLerp;
+      smoothTiltY += (targetTiltY - smoothTiltY) * tiltLerp;
+      shakeEnergy *= Math.exp(-dt * 2.6);
+      if (shakeEnergy < 0.005) shakeEnergy = 0;
+
+      flowX += (0.045 * motionScale + smoothTiltX * 1.05) * dt;
+      flowY += (0.032 * motionScale - smoothTiltY * 1.05) * dt;
 
       const targetDark = isDarkRef.current ? 1 : 0;
-      smoothDark += (targetDark - smoothDark) * Math.min(1, dt * 5.0);
+      darkBlend += (targetDark - darkBlend) * Math.min(1, dt * 5);
 
-      // 累计流动偏移（自然轻缓飘流 + 手机翻转倾斜重力流动）
-      flowX += (0.018 * motionScale + smoothTiltX * 0.28) * dt;
-      flowY += (0.012 * motionScale - smoothTiltY * 0.28) * dt;
+      pointerStirX *= Math.exp(-dt * 4);
+      pointerStirY *= Math.exp(-dt * 4);
 
-      // 更新鼠标搅动尾迹与点击水波生命周期
-      for (let i = trail.length - 1; i >= 0; i--) {
-        trail[i].age += dt;
-        if (trail[i].age > 1.3) {
-          trail.splice(i, 1);
+      // Update trails & ripples
+      for (let i = trails.length - 1; i >= 0; i--) {
+        const age = (now - trails[i].bornAt) / 1000;
+        if (age > 1.2) {
+          trails.splice(i, 1);
         }
       }
       for (let i = ripples.length - 1; i >= 0; i--) {
-        ripples[i].age += dt;
-        if (ripples[i].age >= ripples[i].duration) {
+        const age = (now - ripples[i].bornAt) / 1000;
+        if (age > 1.35) {
           ripples.splice(i, 1);
         }
       }
 
-      // 1. 渲染 WebGL 丝绸液态背景
-      if (gl && glProgram) {
-        trailPosArr.fill(0);
-        trailVelArr.fill(0);
-        for (let i = 0; i < trail.length && i < MAX_TRAIL; i++) {
-          const t = trail[i];
-          trailPosArr[i * 2] = t.x;
-          trailPosArr[i * 2 + 1] = t.y;
-          trailVelArr[i * 4] = t.vx;
-          trailVelArr[i * 4 + 1] = t.vy;
-          trailVelArr[i * 4 + 2] = t.age;
-          trailVelArr[i * 4 + 3] = t.strength;
-        }
-
-        ripplesArr.fill(0);
-        for (let i = 0; i < ripples.length && i < MAX_RIPPLES; i++) {
-          const r = ripples[i];
-          ripplesArr[i * 4] = r.x / width;
-          ripplesArr[i * 4 + 1] = 1.0 - r.y / height;
-          ripplesArr[i * 4 + 2] = r.age / r.duration;
-          ripplesArr[i * 4 + 3] = r.strength;
-        }
-
+      // Render WebGL fluid + quicksand shimmer shader
+      if (gl && program) {
         gl.uniform2f(uResolutionLoc, glCanvas.width, glCanvas.height);
-        gl.uniform1f(uTimeLoc, elapsedTime);
-        gl.uniform1f(uDarkLoc, smoothDark);
-        gl.uniform2f(uFlowOffsetLoc, flowX, flowY);
+        gl.uniform1f(uTimeLoc, elapsed);
+        gl.uniform1f(uDarkLoc, darkBlend);
         gl.uniform2f(uTiltLoc, smoothTiltX, smoothTiltY);
-        gl.uniform2fv(uTrailPosLoc, trailPosArr);
-        gl.uniform4fv(uTrailVelLoc, trailVelArr);
-        gl.uniform4fv(uRipplesLoc, ripplesArr);
+        gl.uniform2f(uFlowOffsetLoc, flowX, flowY);
+        gl.uniform1f(uShakeLoc, shakeEnergy);
+
+        const tCount = Math.min(trails.length, MAX_TRAIL);
+        for (let i = 0; i < tCount; i++) {
+          const age = (now - trails[i].bornAt) / 1200;
+          const decay = Math.max(0, 1 - age);
+          trailVecArray[i * 3] = trails[i].x;
+          trailVecArray[i * 3 + 1] = trails[i].y;
+          trailVecArray[i * 3 + 2] = trails[i].strength * decay;
+        }
+        gl.uniform1f(uTrailCountLoc, tCount);
+        if (uTrailLoc) gl.uniform3fv(uTrailLoc, trailVecArray);
+
+        const rCount = Math.min(ripples.length, MAX_RIPPLES);
+        for (let i = 0; i < rCount; i++) {
+          const progress = clamp((now - ripples[i].bornAt) / 1350, 0, 1);
+          rippleVecArray[i * 3] = ripples[i].x;
+          rippleVecArray[i * 3 + 1] = 1 - ripples[i].y;
+          rippleVecArray[i * 3 + 2] = progress;
+        }
+        gl.uniform1f(uRippleCountLoc, rCount);
+        if (uRipplesLoc) gl.uniform3fv(uRipplesLoc, rippleVecArray);
+
         gl.drawArrays(gl.TRIANGLES, 0, 6);
       }
 
-      // 2. 渲染 2D 星尘闪点与淡淡水波涟漪
+      // 2D Overlay: quicksand grains + 3D-tumbling sequins + 4-point stars + water ripples
       fxCtx.clearRect(0, 0, width, height);
-      const darkMode = isDarkRef.current;
+      if (!gl || !program) {
+        drawFallbackGradient();
+      }
 
-      // 水波涟漪（主波纹 + 淡淡内圈回响波纹）
-      for (const r of ripples) {
-        const p = r.age / r.duration;
-        const ease = 1 - Math.pow(1 - p, 2.4);
-        const radius = 12 + ease * 138;
-        const alpha = (1 - p) * (darkMode ? 0.34 : 0.42) * r.strength;
+      const pointerScreenX = lastPointerX * width;
+      const pointerScreenY = (1 - lastPointerY) * height;
+      const dark = darkBlend > 0.5;
+      const tiltStrength = Math.hypot(smoothTiltX, smoothTiltY);
+
+      for (let i = 0; i < particles.length; i++) {
+        // On adaptive low-FPS downgrade, reduce active particles by ~45%
+        if (downgraded && i % 9 < 4) continue;
+
+        const p = particles[i];
+        p.phase += p.twinkleSpeed * dt * motionScale;
+        p.flipPhase += (p.flipSpeed + tiltStrength * 2.4 + shakeEnergy * 3.8) * dt * motionScale;
+        p.spinAngle += (p.spinSpeed + smoothTiltX * 1.4) * dt * motionScale;
+
+        // Stronger physical gravity + shake swirl on quicksand & sequins
+        const gravityX = smoothTiltX * 185 * p.depth;
+        const gravityY = smoothTiltY * 185 * p.depth;
+        const driftX = (Math.sin(elapsed * 0.55 + p.phase) * 7.5 + 4.5) * motionScale;
+        const driftY = (Math.cos(elapsed * 0.45 + p.phase) * 6.5 - 3.5) * motionScale;
+
+        if (shakeEnergy > 0.02) {
+          const turbAngle = p.phase + elapsed * 3.2;
+          p.vx += Math.cos(turbAngle) * shakeEnergy * 110 * p.depth * dt;
+          p.vy += Math.sin(turbAngle) * shakeEnergy * 110 * p.depth * dt;
+        }
+
+        // Mouse stir interaction on particles
+        if (hasPointer) {
+          const dx = p.x - pointerScreenX;
+          const dy = p.y - pointerScreenY;
+          const distSq = dx * dx + dy * dy;
+          if (distSq < 18000 && distSq > 4) {
+            const factor = (1 - distSq / 18000) * 1.8;
+            p.vx += pointerStirX * factor * dt * 20;
+            p.vy += pointerStirY * factor * dt * 20;
+          }
+        }
+
+        p.vx *= Math.exp(-dt * 2.4);
+        p.vy *= Math.exp(-dt * 2.4);
+        p.x += (p.vx + gravityX + driftX) * dt;
+        p.y += (p.vy + gravityY + driftY) * dt;
+
+        // Toroidal wrap around viewport
+        if (p.x < -14) p.x = width + 14;
+        if (p.x > width + 14) p.x = -14;
+        if (p.y < -14) p.y = height + 14;
+        if (p.y > height + 14) p.y = -14;
+
+        if (p.kind === 'sand') {
+          const shimmer = 0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(p.phase + tiltStrength * 2.0), 2);
+          const alpha = clamp(p.baseAlpha * shimmer + shakeEnergy * 0.14, 0, 0.95);
+          if (alpha <= 0.03) continue;
+
+          if (dark) {
+            fxCtx.fillStyle =
+              p.toneIndex === 0
+                ? `rgba(255, 224, 238, ${alpha.toFixed(3)})`
+                : p.toneIndex === 1
+                  ? `rgba(253, 210, 178, ${alpha.toFixed(3)})`
+                  : `rgba(249, 168, 212, ${alpha.toFixed(3)})`;
+          } else {
+            fxCtx.fillStyle =
+              p.toneIndex === 0
+                ? `rgba(255, 255, 255, ${alpha.toFixed(3)})`
+                : p.toneIndex === 1
+                  ? `rgba(253, 218, 185, ${alpha.toFixed(3)})`
+                  : `rgba(244, 143, 184, ${alpha.toFixed(3)})`;
+          }
+
+          fxCtx.beginPath();
+          fxCtx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          fxCtx.fill();
+        } else if (p.kind === 'sequin') {
+          const flipCos = Math.abs(Math.cos(p.flipPhase));
+          const flash = Math.pow(flipCos, 5);
+          const scaleX = Math.max(0.14, flipCos);
+          const alpha = clamp(0.16 + flash * 0.72 + shakeEnergy * 0.12, 0.12, 0.96);
+
+          fxCtx.save();
+          fxCtx.translate(p.x, p.y);
+          fxCtx.rotate(p.spinAngle);
+          fxCtx.scale(scaleX, 1);
+
+          if (dark) {
+            fxCtx.fillStyle =
+              flash > 0.65
+                ? `rgba(255, 248, 252, ${alpha.toFixed(3)})`
+                : p.toneIndex % 2 === 0
+                  ? `rgba(249, 178, 218, ${alpha.toFixed(3)})`
+                  : `rgba(252, 216, 176, ${alpha.toFixed(3)})`;
+          } else {
+            fxCtx.fillStyle =
+              flash > 0.65
+                ? `rgba(255, 255, 255, ${alpha.toFixed(3)})`
+                : p.toneIndex % 2 === 0
+                  ? `rgba(251, 207, 232, ${alpha.toFixed(3)})`
+                  : `rgba(253, 224, 186, ${alpha.toFixed(3)})`;
+          }
+
+          const r = p.size;
+          if (p.toneIndex === 0) {
+            // Circular metallic sequin
+            fxCtx.beginPath();
+            fxCtx.arc(0, 0, r * 0.85, 0, Math.PI * 2);
+            fxCtx.fill();
+          } else if (p.toneIndex === 1) {
+            // Hexagonal glitter flake
+            fxCtx.beginPath();
+            for (let k = 0; k < 6; k++) {
+              const a = (k * Math.PI) / 3;
+              const px = Math.cos(a) * r;
+              const py = Math.sin(a) * r;
+              if (k === 0) fxCtx.moveTo(px, py);
+              else fxCtx.lineTo(px, py);
+            }
+            fxCtx.closePath();
+            fxCtx.fill();
+          } else {
+            // Faceted diamond sequin
+            fxCtx.beginPath();
+            fxCtx.moveTo(0, -r * 1.15);
+            fxCtx.lineTo(r * 0.82, 0);
+            fxCtx.lineTo(0, r * 1.15);
+            fxCtx.lineTo(-r * 0.82, 0);
+            fxCtx.closePath();
+            fxCtx.fill();
+          }
+          fxCtx.restore();
+        } else {
+          // Soft 4-point star sparkle (subtle glow only on these 12 particles)
+          const twinkle = 0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(p.phase), 2);
+          const alpha = clamp(p.baseAlpha * twinkle, 0, 0.92);
+          if (alpha <= 0.03) continue;
+
+          fxCtx.save();
+          fxCtx.fillStyle = dark
+            ? `rgba(255, 226, 240, ${alpha.toFixed(3)})`
+            : `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
+          fxCtx.shadowBlur = dark ? 10 : 7;
+          fxCtx.shadowColor = dark
+            ? `rgba(244, 114, 182, ${(alpha * 0.7).toFixed(3)})`
+            : `rgba(255, 192, 222, ${(alpha * 0.85).toFixed(3)})`;
+          drawFourPointStar(fxCtx, p.x, p.y, p.size * (0.9 + twinkle * 0.6));
+          fxCtx.restore();
+        }
+      }
+
+      // Crisp subtle concentric water ripples
+      for (let i = 0; i < ripples.length; i++) {
+        const rp = ripples[i];
+        const progress = clamp((now - rp.bornAt) / 1350, 0, 1);
+        const eased = 1 - Math.pow(1 - progress, 3);
+        const radius = eased * rp.maxRadius;
+        const alpha = (1 - progress) * (dark ? 0.34 : 0.42);
 
         fxCtx.save();
+        fxCtx.strokeStyle = dark
+          ? `rgba(249, 168, 212, ${alpha.toFixed(3)})`
+          : `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
+        fxCtx.lineWidth = 1.6 * (1 - progress * 0.5);
         fxCtx.beginPath();
-        fxCtx.arc(r.x, r.y, radius, 0, Math.PI * 2);
-        fxCtx.strokeStyle = darkMode
-          ? `rgba(249, 168, 212, ${alpha})`
-          : `rgba(255, 255, 255, ${alpha * 1.15})`;
-        fxCtx.lineWidth = 2.0 * (1 - p * 0.45);
+        fxCtx.arc(rp.x * width, rp.y * height, radius, 0, Math.PI * 2);
         fxCtx.stroke();
 
-        if (p > 0.12) {
-          const innerRadius = Math.max(4, radius - 18);
+        if (progress > 0.12) {
           const innerAlpha = alpha * 0.55;
+          fxCtx.strokeStyle = dark
+            ? `rgba(251, 207, 232, ${innerAlpha.toFixed(3)})`
+            : `rgba(253, 224, 238, ${innerAlpha.toFixed(3)})`;
+          fxCtx.lineWidth = 1.1;
           fxCtx.beginPath();
-          fxCtx.arc(r.x, r.y, innerRadius, 0, Math.PI * 2);
-          fxCtx.strokeStyle = darkMode
-            ? `rgba(251, 113, 133, ${innerAlpha})`
-            : `rgba(244, 114, 182, ${innerAlpha})`;
-          fxCtx.lineWidth = 1.2;
+          fxCtx.arc(rp.x * width, rp.y * height, radius * 0.62, 0, Math.PI * 2);
           fxCtx.stroke();
         }
         fxCtx.restore();
       }
 
-      // 星尘颗粒物理更新与呼吸闪烁绘制
-      for (const sp of sparkles) {
-        const tiltForceX = smoothTiltX * 95 * sp.z;
-        const tiltForceY = smoothTiltY * 95 * sp.z;
-
-        // 水波向外轻轻推开星尘
-        for (const r of ripples) {
-          const p = r.age / r.duration;
-          const waveRadius = 12 + (1 - Math.pow(1 - p, 2.4)) * 138;
-          const rdx = sp.x - r.x;
-          const rdy = sp.y - r.y;
-          const dist = Math.hypot(rdx, rdy);
-          if (dist > 1 && Math.abs(dist - waveRadius) < 22) {
-            const push = (1 - p) * 26 * sp.z * dt;
-            sp.vx += (rdx / dist) * push;
-            sp.vy += (rdy / dist) * push;
-          }
+      // Adaptive performance check: downgrade once if sustained < 28fps
+      fpsFrames += 1;
+      if (now - fpsStart >= 1800) {
+        const avgFps = (fpsFrames * 1000) / (now - fpsStart);
+        if (avgFps < 28 && !downgraded) {
+          downgraded = true;
+          resize();
         }
-
-        sp.x += (sp.vx * motionScale + tiltForceX) * dt;
-        sp.y += (sp.vy * motionScale + tiltForceY) * dt;
-
-        // 阻尼回归基础缓慢漂浮速度
-        sp.vx *= 1 - Math.min(0.4, dt * 1.8);
-        sp.vy += (-5.5 * sp.z - sp.vy) * Math.min(0.4, dt * 1.2);
-
-        if (sp.x < -14) sp.x = width + 14;
-        else if (sp.x > width + 14) sp.x = -14;
-        if (sp.y < -14) sp.y = height + 14;
-        else if (sp.y > height + 14) sp.y = -14;
-
-        const twinkle =
-          0.32 + 0.68 * (0.5 + 0.5 * Math.sin(elapsedTime * sp.speed + sp.phase));
-        const alpha = twinkle * (darkMode ? 0.88 : 0.82);
-
-        if (darkMode) {
-          fxCtx.fillStyle =
-            sp.toneIdx === 0
-              ? `rgba(255, 241, 242, ${alpha})`
-              : sp.toneIdx === 1
-                ? `rgba(251, 207, 232, ${alpha})`
-                : `rgba(253, 230, 138, ${alpha * 0.85})`;
-        } else {
-          fxCtx.fillStyle =
-            sp.toneIdx === 0
-              ? `rgba(255, 255, 255, ${Math.min(1, alpha * 1.15)})`
-              : sp.toneIdx === 1
-                ? `rgba(244, 114, 182, ${alpha * 0.72})`
-                : `rgba(251, 113, 133, ${alpha * 0.62})`;
-        }
-
-        if (sp.isStar) {
-          fxCtx.save();
-          fxCtx.shadowBlur = darkMode ? 8 : 6;
-          fxCtx.shadowColor = darkMode
-            ? 'rgba(249, 168, 212, 0.7)'
-            : 'rgba(255, 255, 255, 0.9)';
-          drawFourPointStar(
-            fxCtx,
-            sp.x,
-            sp.y,
-            sp.size * (0.75 + twinkle * 0.35),
-            sp.phase + elapsedTime * 0.35
-          );
-          fxCtx.restore();
-        } else {
-          fxCtx.beginPath();
-          fxCtx.arc(sp.x, sp.y, sp.size * (0.8 + twinkle * 0.3), 0, Math.PI * 2);
-          fxCtx.fill();
-        }
+        fpsFrames = 0;
+        fpsStart = now;
       }
 
-      rafId = window.requestAnimationFrame(tick);
+      rafId = requestAnimationFrame(step);
+    };
+
+    const resumeAnimation = () => {
+      if (document.visibilityState === 'hidden') return;
+      isVisible = true;
+      lastTime = performance.now();
+      fpsFrames = 0;
+      fpsStart = lastTime;
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(step);
+    };
+
+    const pauseAnimation = () => {
+      isVisible = false;
+      cancelAnimationFrame(rafId);
     };
 
     const handleVisibilityChange = () => {
-      if (document.hidden) {
-        running = false;
-        if (rafId) {
-          window.cancelAnimationFrame(rafId);
-          rafId = 0;
-        }
-      } else if (!running) {
-        running = true;
-        lastFrameMs = performance.now();
-        rafId = window.requestAnimationFrame(tick);
+      if (document.visibilityState === 'hidden') {
+        pauseAnimation();
+      } else {
+        resumeAnimation();
       }
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    if (running) {
-      rafId = window.requestAnimationFrame(tick);
+    window.addEventListener('pagehide', pauseAnimation);
+    window.addEventListener('pageshow', resumeAnimation);
+
+    if (isVisible) {
+      rafId = requestAnimationFrame(step);
     }
 
     return () => {
-      running = false;
-      if (rafId) window.cancelAnimationFrame(rafId);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('resize', resizeCanvases);
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', resize);
       window.removeEventListener('deviceorientation', handleDeviceOrientation);
+      window.removeEventListener('devicemotion', handleDeviceMotion);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerdown', handlePointerDown);
-      glCanvas.removeEventListener('webglcontextlost', handleContextLost);
-      if (gl) {
-        if (glBuffer) gl.deleteBuffer(glBuffer);
-        if (glProgram) gl.deleteProgram(glProgram);
-      }
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', pauseAnimation);
+      window.removeEventListener('pageshow', resumeAnimation);
     };
   }, []);
 
   return (
-    <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
-      {webglUnavailable && (
-        <div
-          className={`absolute inset-0 transition-colors duration-500 ${
-            isDark
-              ? 'bg-gradient-to-br from-[#160912] via-[#2D1126] to-[#1D0C19]'
-              : 'bg-gradient-to-br from-[#FFF7FA] via-[#FCE7F3] to-[#FFE4E6]'
-          }`}
-        />
-      )}
-      <canvas
-        ref={glCanvasRef}
-        className={`absolute inset-0 w-full h-full ${webglUnavailable ? 'hidden' : 'block'}`}
-      />
+    <div
+      className="fixed inset-0 pointer-events-none overflow-hidden select-none z-0"
+      aria-hidden="true"
+    >
+      <canvas ref={glCanvasRef} className="absolute inset-0 w-full h-full block" />
       <canvas ref={fxCanvasRef} className="absolute inset-0 w-full h-full block" />
     </div>
   );

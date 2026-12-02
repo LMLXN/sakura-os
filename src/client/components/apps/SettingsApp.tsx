@@ -329,9 +329,9 @@ export function SettingsApp({
               <Sparkles className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm font-bold">粉色液态流光与星尘背景</h3>
+              <h3 className="text-sm font-bold">粉色液态流沙与闪片背景</h3>
               <p className={`text-[11px] leading-snug mt-0.5 ${muted}`}>
-                手机随翻转流动、电脑随鼠标搅动、轻点泛起水波（切后台自动暂停省电）
+                手机随翻转与轻晃产生流沙闪片流动、电脑随鼠标搅动、轻点泛起水波（切后台自动暂停省电）
               </p>
             </div>
           </div>
