@@ -340,12 +340,118 @@
     infinite;
 }
 
+@keyframes splashMergeLeft {
+  0% {
+    transform: translate3d(-44px, 6px, 0) scale(0.76) rotate(-10deg);
+    opacity: 0;
+  }
+  58% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  86% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+    opacity: 0;
+  }
+}
+
+@keyframes splashMergeRight {
+  0% {
+    transform: translate3d(44px, 6px, 0) scale(0.76) rotate(10deg);
+    opacity: 0;
+  }
+  58% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  86% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+    opacity: 0;
+  }
+}
+
+@keyframes splashUnifiedReveal {
+  0% {
+    opacity: 0;
+    transform: scale(0.94);
+    filter: blur(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0px);
+  }
+}
+
+@keyframes splashUnifiedBreathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.022);
+  }
+}
+
+@keyframes splashKissGlow {
+  0% {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+  42% {
+    transform: scale(1.25);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+
+.animate-splash-merge-left {
+  animation: splashMergeLeft 1.15s cubic-bezier(0.22, 1, 0.36, 1) 0.06s both;
+}
+
+.animate-splash-merge-right {
+  animation: splashMergeRight 1.15s cubic-bezier(0.22, 1, 0.36, 1) 0.06s both;
+}
+
+.animate-splash-unified-reveal {
+  animation:
+    splashUnifiedReveal 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.62s both,
+    splashUnifiedBreathe 2.6s ease-in-out 1.2s infinite;
+}
+
+.animate-splash-kiss-glow {
+  animation: splashKissGlow 0.78s cubic-bezier(0.22, 1, 0.36, 1) 0.64s both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-sakura-petal,
   .animate-splash-sparkle,
   .animate-splash-aura,
-  .animate-splash-twinkle {
+  .animate-splash-twinkle,
+  .animate-splash-kiss-glow {
     animation: none !important;
+  }
+  .animate-splash-merge-left,
+  .animate-splash-merge-right {
+    animation: none !important;
+    opacity: 0;
+  }
+  .animate-splash-unified-reveal {
+    animation: none !important;
+    opacity: 1;
+    transform: none;
+    filter: none;
   }
   .animate-splash-buddy-left {
     animation: none !important;

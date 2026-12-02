@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Heart } from 'lucide-react';
+import { stitchCoupleAvatars, type AvatarStitchResult } from '../lib/avatarStitch';
 
 interface SakuraSplashProps {
   isDark: boolean;
@@ -69,12 +70,12 @@ const BOKEH_DOTS: BokehSpec[] = [
 ];
 
 const BURST_SPARKLES: SparkleSpec[] = [
-  { id: 1, tx: '-46px', ty: '-38px', delay: '0.56s', kind: 'heart', size: 12 },
-  { id: 2, tx: '48px', ty: '-36px', delay: '0.6s', kind: 'star', size: 13 },
-  { id: 3, tx: '-58px', ty: '10px', delay: '0.62s', kind: 'star', size: 10 },
-  { id: 4, tx: '58px', ty: '12px', delay: '0.58s', kind: 'heart', size: 11 },
-  { id: 5, tx: '-18px', ty: '-54px', delay: '0.64s', kind: 'star', size: 11 },
-  { id: 6, tx: '22px', ty: '-52px', delay: '0.66s', kind: 'heart', size: 10 }
+  { id: 1, tx: '-56px', ty: '-50px', delay: '0.6s', kind: 'heart', size: 13 },
+  { id: 2, tx: '58px', ty: '-48px', delay: '0.64s', kind: 'star', size: 13 },
+  { id: 3, tx: '-74px', ty: '6px', delay: '0.66s', kind: 'star', size: 11 },
+  { id: 4, tx: '74px', ty: '8px', delay: '0.62s', kind: 'heart', size: 12 },
+  { id: 5, tx: '-20px', ty: '-70px', delay: '0.68s', kind: 'star', size: 12 },
+  { id: 6, tx: '24px', ty: '-68px', delay: '0.7s', kind: 'heart', size: 11 }
 ];
 
 function getPetalColors(tone: PetalSpec['tone'], isDark: boolean): [string, string] {
@@ -99,6 +100,9 @@ export function SakuraSplash({
   const [exiting, setExiting] = useState(false);
   const [imgAFailed, setImgAFailed] = useState(false);
   const [imgBFailed, setImgBFailed] = useState(false);
+  const [stitched, setStitched] = useState<AvatarStitchResult | null>(null);
+  const [stitchFailed, setStitchFailed] = useState(false);
+
   const exitingRef = useRef(false);
   const holdTimerRef = useRef<number | null>(null);
   const exitTimerRef = useRef<number | null>(null);
@@ -111,12 +115,37 @@ export function SakuraSplash({
     setImgBFailed(false);
   }, [avatarBUrl]);
 
+  const canMergeBoth = Boolean(avatarAUrl && avatarBUrl && !imgAFailed && !imgBFailed && !stitchFailed);
+
+  useEffect(() => {
+    if (!avatarAUrl || !avatarBUrl || imgAFailed || imgBFailed) {
+      setStitched(null);
+      setStitchFailed(false);
+      return;
+    }
+
+    let cancelled = false;
+    setStitchFailed(false);
+    void stitchCoupleAvatars(avatarAUrl, avatarBUrl).then((result) => {
+      if (cancelled) return;
+      if (result) {
+        setStitched(result);
+      } else {
+        setStitchFailed(true);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [avatarAUrl, avatarBUrl, imgAFailed, imgBFailed]);
+
   const reducedMotion =
     typeof window !== 'undefined' &&
     window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
   const exitDurationMs = reducedMotion ? 300 : 450;
-  const holdDurationMs = reducedMotion ? 850 : 1950;
+  const holdDurationMs = reducedMotion ? 900 : canMergeBoth ? 2450 : 1950;
 
   const triggerExit = useCallback(() => {
     if (exitingRef.current) return;
@@ -141,6 +170,8 @@ export function SakuraSplash({
       if (exitTimerRef.current !== null) window.clearTimeout(exitTimerRef.current);
     };
   }, [holdDurationMs, triggerExit]);
+
+  const mergeAspectRatio = stitched?.aspectRatio ?? 1.6466;
 
   return (
     <div
@@ -243,17 +274,17 @@ export function SakuraSplash({
         })}
       </div>
 
-      {/* 主视觉中心：🐰 & 🐶 贴贴 + 爱心绽放 */}
+      {/* 主视觉中心：双人头像无缝合体亲吻 / 默认贴贴徽章 */}
       <div className="relative z-10 flex flex-col items-center px-6 text-center">
-        <div className="relative flex items-center justify-center mb-6">
+        <div className="relative flex items-center justify-center mb-7">
           {/* 同心粉色光晕 */}
           <div
-            className={`absolute w-36 h-36 rounded-full blur-2xl ${
+            className={`absolute w-52 h-36 rounded-full blur-2xl ${
               isDark ? 'bg-rose-500/35' : 'bg-rose-300/45'
             }`}
           />
           <div
-            className={`absolute w-32 h-32 rounded-full border-2 animate-splash-aura pointer-events-none ${
+            className={`absolute w-36 h-36 rounded-full border-2 animate-splash-aura pointer-events-none ${
               isDark ? 'border-pink-300/60' : 'border-rose-400/65'
             }`}
           />
@@ -269,7 +300,7 @@ export function SakuraSplash({
                   '--sparkle-delay': sp.delay
                 } as CSSProperties
               }
-              className="absolute animate-splash-sparkle pointer-events-none"
+              className="absolute animate-splash-sparkle pointer-events-none z-30"
             >
               {sp.kind === 'heart' ? (
                 <Heart
@@ -289,58 +320,130 @@ export function SakuraSplash({
             </span>
           ))}
 
-          {/* 双人贴贴头像 */}
-          <div className="relative flex items-center justify-center">
+          {canMergeBoth ? (
             <div
-              className={`w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-rose-400 to-pink-500 overflow-hidden flex items-center justify-center text-3xl sm:text-4xl shadow-lg shadow-rose-500/30 border-[3px] animate-splash-buddy-left -mr-3 ${
-                isDark ? 'border-pink-200/40' : 'border-white/95'
-              }`}
+              style={{ aspectRatio: String(mergeAspectRatio), maxWidth: '84vw' }}
+              className="relative h-[138px] sm:h-[164px] flex items-center justify-center"
             >
-              {avatarAUrl && !imgAFailed ? (
+              {/* 左侧头像滑入合体 */}
+              <div
+                className={`absolute left-0 top-0 h-full aspect-square rounded-full overflow-hidden border-[3px] shadow-lg shadow-rose-500/30 animate-splash-merge-left ${
+                  isDark ? 'border-pink-200/50' : 'border-white/95'
+                }`}
+              >
                 <img
-                  src={avatarAUrl}
+                  src={avatarAUrl!}
                   alt={userAName}
                   onError={() => setImgAFailed(true)}
                   className="w-full h-full object-cover"
                 />
-              ) : (
-                <span aria-hidden="true">🐰</span>
-              )}
-            </div>
+              </div>
 
-            <div
-              className={`w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-fuchsia-400 to-rose-400 overflow-hidden flex items-center justify-center text-3xl sm:text-4xl shadow-lg shadow-pink-500/30 border-[3px] animate-splash-buddy-right -ml-3 ${
-                isDark ? 'border-pink-200/40' : 'border-white/95'
-              }`}
-            >
-              {avatarBUrl && !imgBFailed ? (
+              {/* 右侧头像滑入合体 */}
+              <div
+                className={`absolute right-0 top-0 h-full aspect-square rounded-full overflow-hidden border-[3px] shadow-lg shadow-pink-500/30 animate-splash-merge-right ${
+                  isDark ? 'border-pink-200/50' : 'border-white/95'
+                }`}
+              >
                 <img
-                  src={avatarBUrl}
+                  src={avatarBUrl!}
                   alt={userBName}
                   onError={() => setImgBFailed(true)}
                   className="w-full h-full object-cover"
                 />
-              ) : (
-                <span aria-hidden="true">🐶</span>
-              )}
-            </div>
+              </div>
 
-            {/* 中心汇合跳动爱心 */}
-            <div
-              className={`absolute -bottom-2.5 z-20 w-9 h-9 rounded-full flex items-center justify-center shadow-md border animate-splash-heart-pop ${
-                isDark
-                  ? 'bg-[#2C1223] border-pink-300/40 shadow-rose-500/30'
-                  : 'bg-white border-rose-100 shadow-rose-400/35'
-              }`}
-            >
-              <Heart className="w-4 h-4 text-rose-500 fill-rose-500" />
+              {/* 合并后的一整张亲吻完整照片 */}
+              {stitched?.dataUrl && (
+                <div
+                  className={`absolute inset-0 rounded-[28px] overflow-hidden border-[3px] shadow-2xl animate-splash-unified-reveal ${
+                    isDark
+                      ? 'border-pink-200/55 shadow-rose-900/50'
+                      : 'border-white/95 shadow-rose-400/35'
+                  }`}
+                >
+                  <img
+                    src={stitched.dataUrl}
+                    alt={`${userAName} ♥ ${userBName}`}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
+
+              {/* 接吻合体接缝处的柔和粉白光芒 */}
+              <div
+                className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-24 h-24 rounded-full blur-xl animate-splash-kiss-glow"
+                style={{
+                  background: isDark
+                    ? 'radial-gradient(circle, rgba(251,207,232,0.85) 0%, rgba(244,63,94,0) 72%)'
+                    : 'radial-gradient(circle, rgba(255,255,255,0.92) 0%, rgba(251,113,133,0) 72%)'
+                }}
+              />
+
+              {/* 下缘中心跳动爱心（不遮挡小兔亲吻面部） */}
+              <div
+                className={`absolute -bottom-4 left-1/2 -translate-x-1/2 z-30 w-9 h-9 rounded-full flex items-center justify-center shadow-md border animate-splash-heart-pop ${
+                  isDark
+                    ? 'bg-[#2C1223] border-pink-300/45 shadow-rose-500/35'
+                    : 'bg-white border-rose-100 shadow-rose-400/35'
+                }`}
+              >
+                <Heart className="w-4 h-4 text-rose-500 fill-rose-500" />
+              </div>
             </div>
-          </div>
+          ) : (
+            /* 未同时设置双方照片时，保留可爱的 🐰 & 🐶 贴贴徽章 */
+            <div className="relative flex items-center justify-center">
+              <div
+                className={`w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-rose-400 to-pink-500 overflow-hidden flex items-center justify-center text-3xl sm:text-4xl shadow-lg shadow-rose-500/30 border-[3px] animate-splash-buddy-left -mr-3 ${
+                  isDark ? 'border-pink-200/40' : 'border-white/95'
+                }`}
+              >
+                {avatarAUrl && !imgAFailed ? (
+                  <img
+                    src={avatarAUrl}
+                    alt={userAName}
+                    onError={() => setImgAFailed(true)}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span aria-hidden="true">🐰</span>
+                )}
+              </div>
+
+              <div
+                className={`w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-fuchsia-400 to-rose-400 overflow-hidden flex items-center justify-center text-3xl sm:text-4xl shadow-lg shadow-pink-500/30 border-[3px] animate-splash-buddy-right -ml-3 ${
+                  isDark ? 'border-pink-200/40' : 'border-white/95'
+                }`}
+              >
+                {avatarBUrl && !imgBFailed ? (
+                  <img
+                    src={avatarBUrl}
+                    alt={userBName}
+                    onError={() => setImgBFailed(true)}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span aria-hidden="true">🐶</span>
+                )}
+              </div>
+
+              <div
+                className={`absolute -bottom-2.5 z-20 w-9 h-9 rounded-full flex items-center justify-center shadow-md border animate-splash-heart-pop ${
+                  isDark
+                    ? 'bg-[#2C1223] border-pink-300/40 shadow-rose-500/30'
+                    : 'bg-white border-rose-100 shadow-rose-400/35'
+                }`}
+              >
+                <Heart className="w-4 h-4 text-rose-500 fill-rose-500" />
+              </div>
+            </div>
+          )}
         </div>
 
         {/* 品牌标题与双人专属文案 */}
         <h1
-          style={{ '--rise-delay': '0.62s' } as CSSProperties}
+          style={{ '--rise-delay': '0.68s' } as CSSProperties}
           className={`text-3xl sm:text-4xl font-extrabold tracking-tight bg-clip-text text-transparent animate-splash-text-rise ${
             isDark
               ? 'bg-gradient-to-r from-pink-100 via-rose-300 to-pink-200'
@@ -351,7 +454,7 @@ export function SakuraSplash({
         </h1>
 
         <div
-          style={{ '--rise-delay': '0.78s' } as CSSProperties}
+          style={{ '--rise-delay': '0.84s' } as CSSProperties}
           className={`mt-3 inline-flex items-center gap-2 px-4 py-1.5 rounded-full border backdrop-blur-md text-xs sm:text-sm font-semibold shadow-sm animate-splash-text-rise ${
             isDark
               ? 'bg-white/10 border-pink-200/20 text-pink-100'
@@ -364,7 +467,7 @@ export function SakuraSplash({
         </div>
 
         <p
-          style={{ '--rise-delay': '0.94s' } as CSSProperties}
+          style={{ '--rise-delay': '1.0s' } as CSSProperties}
           className={`mt-2.5 text-xs tracking-[0.2em] font-medium animate-splash-text-rise ${
             isDark ? 'text-pink-200/75' : 'text-rose-500/80'
           }`}
