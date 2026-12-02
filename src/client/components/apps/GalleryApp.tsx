@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Download,
   Film,
   Heart,
   Loader2,
   Lock,
   Play,
+  RotateCcw,
   Trash2,
   Upload,
   Users,
@@ -23,6 +25,22 @@ import type {
 } from '../../types';
 
 type GalleryTab = 'all' | 'favorites' | 'videos';
+
+interface UploadBatchState {
+  scopeLabel: string;
+  total: number;
+  completed: number;
+  succeeded: number;
+  failed: number;
+  currentFileName: string;
+  currentFilePercent: number;
+}
+
+interface FailedUploadItem {
+  file: File;
+  visibility: MediaVisibility;
+  reason: string;
+}
 
 interface GalleryAppProps {
   currentUser: UserId;
@@ -70,10 +88,12 @@ export function GalleryApp({
   const [selectedItem, setSelectedItem] = useState<GalleryItem | null>(null);
   const [uploadPanelOpen, setUploadPanelOpen] = useState(false);
   const [uploadVisibility, setUploadVisibility] = useState<MediaVisibility>('shared');
-  const [uploadingText, setUploadingText] = useState<string | null>(null);
-  const [uploadPercent, setUploadPercent] = useState(0);
+  const [uploadBatch, setUploadBatch] = useState<UploadBatchState | null>(null);
+  const [failedUploads, setFailedUploads] = useState<FailedUploadItem[]>([]);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [updatingVisibilityId, setUpdatingVisibilityId] = useState<string | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const muted = isDark ? 'text-pink-200/60' : 'text-slate-500';
   const cardStyle = isDark
@@ -118,7 +138,7 @@ export function GalleryApp({
   }, [scope, tab, fetchGallery]);
 
   const handleToggleUploadPanel = () => {
-    if (uploadingText) return;
+    if (uploadBatch) return;
     setUploadPanelOpen((prev) => {
       const next = !prev;
       if (next) {
@@ -128,55 +148,114 @@ export function GalleryApp({
     });
   };
 
-  const handleUploadMedia = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    e.target.value = '';
-    if (!files.length || uploadingText) return;
+  const runUploadBatch = async (files: File[], targetVisibility: MediaVisibility) => {
+    if (!files.length || uploadBatch) return;
 
-    const targetVisibility = uploadVisibility;
     const scopeLabel = targetVisibility === 'private' ? '仅自己可见' : '双方都可见';
     setUploadPanelOpen(false);
+    setFailedUploads([]);
+    setUploadBatch({
+      scopeLabel,
+      total: files.length,
+      completed: 0,
+      succeeded: 0,
+      failed: 0,
+      currentFileName: files[0].name.slice(0, 20),
+      currentFilePercent: 0
+    });
 
-    let uploadedCount = 0;
-    let latestR2Usage: R2UsageSummary | null = null;
-    const newItems: GalleryItem[] = [];
+    let notifiedPartner = false;
+    let succeeded = 0;
+    const failedList: FailedUploadItem[] = [];
 
     try {
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
-        setUploadPercent(0);
-        setUploadingText(
-          `正在上传至「${scopeLabel}」(${i + 1}/${files.length})：${file.name.slice(0, 18)}`
+        const shortName = file.name.slice(0, 20) || `文件 ${i + 1}`;
+        setUploadBatch((prev) =>
+          prev
+            ? {
+                ...prev,
+                currentFileName: shortName,
+                currentFilePercent: 0
+              }
+            : prev
         );
-        const res = await uploadMediaToR2(file, {
-          location: targetVisibility === 'private' ? '仅自己可见' : '私密相册',
-          showInGallery: true,
-          visibility: targetVisibility,
-          notifyPush: targetVisibility === 'shared' && i === files.length - 1,
-          onProgress: (pct) => setUploadPercent(pct)
-        });
-        uploadedCount += 1;
-        latestR2Usage = res.r2Usage;
-        if (tab === 'all' || (tab === 'videos' && res.media.mediaType === 'video')) {
-          newItems.push(res.media);
+
+        try {
+          const res = await uploadMediaToR2(file, {
+            location: targetVisibility === 'private' ? '仅自己可见' : '私密相册',
+            showInGallery: true,
+            visibility: targetVisibility,
+            notifyPush: targetVisibility === 'shared' && !notifiedPartner,
+            onProgress: (pct) => {
+              setUploadBatch((prev) =>
+                prev ? { ...prev, currentFilePercent: pct } : prev
+              );
+            }
+          });
+          succeeded += 1;
+          if (targetVisibility === 'shared') {
+            notifiedPartner = true;
+          }
+          onR2Update(res.r2Usage);
+          if (
+            targetVisibility === scope &&
+            (tab === 'all' || (tab === 'videos' && res.media.mediaType === 'video'))
+          ) {
+            setItems((prev) =>
+              prev.some((item) => item.id === res.media.id) ? prev : [res.media, ...prev]
+            );
+          }
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : '上传失败';
+          failedList.push({ file, visibility: targetVisibility, reason });
         }
+
+        setUploadBatch((prev) =>
+          prev
+            ? {
+                ...prev,
+                completed: i + 1,
+                succeeded,
+                failed: failedList.length,
+                currentFilePercent: 0
+              }
+            : prev
+        );
       }
 
-      if (latestR2Usage) {
-        onR2Update(latestR2Usage);
-      }
-      if (targetVisibility !== scope) {
+      if (targetVisibility !== scope && succeeded > 0) {
         setScope(targetVisibility);
-      } else if (newItems.length > 0) {
-        setItems((prev) => [...newItems.reverse(), ...prev]);
       }
-      showToast(`已上传 ${uploadedCount} 个回忆至「${scopeLabel}」`);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '上传失败，请稍后重试');
+
+      if (failedList.length > 0) {
+        setFailedUploads(failedList);
+        showToast(`上传完成：成功 ${succeeded} 个，失败 ${failedList.length} 个（可一键重试）`);
+      } else if (succeeded > 0) {
+        showToast(`已全部上传 ${succeeded} 个回忆至「${scopeLabel}」`);
+      }
     } finally {
-      setUploadingText(null);
-      setUploadPercent(0);
+      setUploadBatch(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
     }
+  };
+
+  const handleUploadMedia = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length || uploadBatch) return;
+    void runUploadBatch(files, uploadVisibility);
+  };
+
+  const handleRetryFailed = () => {
+    if (!failedUploads.length || uploadBatch) return;
+    const retryTarget = failedUploads[0].visibility;
+    const filesToRetry = failedUploads
+      .filter((item) => item.visibility === retryTarget)
+      .map((item) => item.file);
+    void runUploadBatch(filesToRetry, retryTarget);
   };
 
   const toggleFavorite = async (id: string) => {
@@ -247,6 +326,17 @@ export function GalleryApp({
     }
   };
 
+  const overallUploadPercent = uploadBatch
+    ? Math.min(
+        100,
+        Math.round(
+          ((uploadBatch.completed + uploadBatch.currentFilePercent / 100) /
+            Math.max(1, uploadBatch.total)) *
+            100
+        )
+      )
+    : 0;
+
   const emptyMessage = (() => {
     if (scope === 'private') {
       if (tab === 'favorites') {
@@ -268,6 +358,17 @@ export function GalleryApp({
 
   return (
     <div className="space-y-4">
+      {/* 持久化挂载文件选择器，避免上传中途卸载导致移动端 WebView 撤销 content:// URI 授权 */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*,video/*"
+        multiple
+        disabled={Boolean(uploadBatch)}
+        onChange={handleUploadMedia}
+        className="hidden"
+      />
+
       {/* 可见分区切换栏 */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div
@@ -345,7 +446,7 @@ export function GalleryApp({
 
         <button
           type="button"
-          disabled={Boolean(uploadingText)}
+          disabled={Boolean(uploadBatch)}
           onClick={handleToggleUploadPanel}
           className={`px-3.5 py-1.5 rounded-full bg-gradient-to-r from-rose-500 to-pink-500 text-white text-xs font-semibold flex items-center gap-1.5 active:scale-95 transition-transform shadow-sm disabled:opacity-65 ${
             uploadPanelOpen ? 'ring-2 ring-rose-300/60' : ''
@@ -357,7 +458,7 @@ export function GalleryApp({
       </div>
 
       {/* 上传分区选择面板 */}
-      {uploadPanelOpen && !uploadingText && (
+      {uploadPanelOpen && !uploadBatch && (
         <div className={`rounded-[22px] border p-4 space-y-3 animate-fade-in ${cardStyle}`}>
           <div className="flex items-center justify-between gap-2">
             <div>
@@ -454,36 +555,95 @@ export function GalleryApp({
             >
               取消
             </button>
-            <label className="px-4 py-1.5 rounded-full bg-gradient-to-r from-rose-500 to-pink-500 text-white text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5 active:scale-95 transition-transform shadow-sm">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="px-4 py-1.5 rounded-full bg-gradient-to-r from-rose-500 to-pink-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 active:scale-95 transition-transform shadow-sm"
+            >
               <Upload className="w-3.5 h-3.5" />
               <span>选择照片 / 短视频并上传</span>
-              <input
-                type="file"
-                accept="image/*,video/*"
-                multiple
-                onChange={handleUploadMedia}
-                className="hidden"
-              />
-            </label>
+            </button>
           </div>
         </div>
       )}
 
       {/* 上传进度条 */}
-      {uploadingText && (
+      {uploadBatch && (
         <div className={`rounded-[20px] border p-3.5 space-y-2 animate-fade-in ${cardStyle}`}>
-          <div className="flex items-center justify-between text-xs">
+          <div className="flex items-center justify-between gap-2 text-xs">
             <span className="flex items-center gap-1.5 font-medium truncate">
               <Loader2 className="w-3.5 h-3.5 animate-spin text-rose-500 shrink-0" />
-              <span className="truncate">{uploadingText}</span>
+              <span className="truncate">
+                正在上传至「{uploadBatch.scopeLabel}」(
+                {Math.min(uploadBatch.completed + 1, uploadBatch.total)}/{uploadBatch.total}
+                )：{uploadBatch.currentFileName}
+              </span>
             </span>
-            <span className="font-bold text-rose-500 tabular-nums shrink-0">{uploadPercent}%</span>
+            <span className="font-bold text-rose-500 tabular-nums shrink-0">
+              {overallUploadPercent}%
+            </span>
           </div>
-          <div className={`w-full h-2 rounded-full overflow-hidden ${isDark ? 'bg-white/10' : 'bg-rose-100'}`}>
+          <div
+            className={`w-full h-2 rounded-full overflow-hidden ${
+              isDark ? 'bg-white/10' : 'bg-rose-100'
+            }`}
+          >
             <div
-              style={{ width: `${uploadPercent}%` }}
+              style={{ width: `${overallUploadPercent}%` }}
               className="h-full rounded-full bg-gradient-to-r from-rose-500 to-pink-400 transition-all duration-200"
             />
+          </div>
+          <div className={`text-[11px] flex items-center justify-between gap-2 ${muted}`}>
+            <span>
+              成功 {uploadBatch.succeeded}
+              {uploadBatch.failed > 0 ? ` · 失败 ${uploadBatch.failed}` : ''} ·
+              上传期间请保持相册开启
+            </span>
+            <span className="tabular-nums shrink-0">
+              当前文件 {uploadBatch.currentFilePercent}%
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* 失败重试提示横幅 */}
+      {!uploadBatch && failedUploads.length > 0 && (
+        <div
+          className={`rounded-[20px] border p-3.5 flex flex-wrap items-center justify-between gap-3 animate-fade-in ${
+            isDark
+              ? 'bg-rose-500/12 border-rose-400/30 text-pink-50'
+              : 'bg-rose-50/90 border-rose-200 text-slate-800'
+          }`}
+        >
+          <div className="flex items-start gap-2 min-w-0 flex-1">
+            <AlertCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold">
+                有 {failedUploads.length} 个文件上传失败
+              </div>
+              <div className={`text-[11px] mt-0.5 truncate ${muted}`}>
+                原因：{failedUploads[0].reason}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleRetryFailed}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-rose-500 text-white text-xs font-semibold active:scale-95 transition-transform"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>重试失败的 {failedUploads.length} 项</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setFailedUploads([])}
+              className={`px-2.5 py-1.5 rounded-full text-xs ${
+                isDark ? 'bg-white/10 text-pink-100' : 'bg-white text-slate-600 border border-rose-200'
+              }`}
+            >
+              忽略
+            </button>
           </div>
         </div>
       )}

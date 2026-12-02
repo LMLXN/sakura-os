@@ -1,4 +1,4 @@
-import { apiFetch } from './api';
+import { ApiError, apiFetch } from './api';
 import type { GalleryItem, MediaVisibility, R2UsageSummary } from '../types';
 
 interface PresignResponse {
@@ -15,17 +15,92 @@ export interface MediaUploadResult {
   r2Usage: R2UsageSummary;
 }
 
-function getFileExtension(file: File): string {
-  const fromName = file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '');
-  if (fromName && fromName.length <= 10) return fromName;
-  if (file.type === 'image/jpeg') return 'jpg';
-  if (file.type === 'image/png') return 'png';
-  if (file.type === 'image/webp') return 'webp';
-  if (file.type === 'image/heic') return 'heic';
-  if (file.type === 'video/mp4') return 'mp4';
-  if (file.type === 'video/webm') return 'webm';
-  if (file.type === 'video/quicktime') return 'mov';
-  return 'bin';
+class UploadTransferError extends Error {
+  retryable: boolean;
+
+  constructor(message: string, retryable: boolean) {
+    super(message);
+    this.name = 'UploadTransferError';
+    this.retryable = retryable;
+  }
+}
+
+const MIME_TO_EXT: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'image/heic': 'heic',
+  'image/heif': 'heif',
+  'image/avif': 'avif',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
+  'video/x-matroska': 'mkv',
+  'video/3gpp': '3gp'
+};
+
+const EXT_TO_MIME: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  heic: 'image/heic',
+  heif: 'image/heif',
+  avif: 'image/avif',
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  webm: 'video/webm',
+  mov: 'video/quicktime',
+  mkv: 'video/x-matroska',
+  '3gp': 'video/3gpp'
+};
+
+const VIDEO_EXT_RE = /^(mp4|mov|m4v|webm|mkv|3gp|avi)$/i;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+function isRetryableError(err: unknown): boolean {
+  if (err instanceof UploadTransferError) {
+    return err.retryable;
+  }
+  if (err instanceof ApiError) {
+    if (err.status === 401 || err.code === 'AUTH_REQUIRED') return false;
+    if (err.status === 408 || err.status === 429 || err.status >= 500 || err.status === 0) {
+      return true;
+    }
+    return false;
+  }
+  return err instanceof TypeError;
+}
+
+function extractNameExtension(fileName: string): string {
+  if (!fileName.includes('.')) return '';
+  const raw = fileName.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') || '';
+  if (!raw || raw.length > 8 || /^\d{7,}$/.test(raw)) {
+    return '';
+  }
+  return raw;
+}
+
+function resolveMediaDescriptor(file: File): {
+  ext: string;
+  isVideo: boolean;
+  mimeType: string;
+} {
+  const normalizedType = file.type.toLowerCase().split(';')[0]?.trim() || '';
+  const nameExt = extractNameExtension(file.name);
+  const mimeExt = MIME_TO_EXT[normalizedType] || '';
+  const isVideo = normalizedType.startsWith('video/') || VIDEO_EXT_RE.test(nameExt);
+  const ext = nameExt || mimeExt || (isVideo ? 'mp4' : 'jpg');
+  const mimeType =
+    normalizedType || EXT_TO_MIME[ext] || (isVideo ? 'video/mp4' : 'application/octet-stream');
+
+  return { ext, isVideo, mimeType };
 }
 
 /**
@@ -38,24 +113,43 @@ export async function compressImageToWebP(
 ): Promise<Blob | null> {
   try {
     const bitmap = await createImageBitmap(file);
+    let canvas: HTMLCanvasElement | null = null;
     try {
       const { width, height } = bitmap;
       const scale = Math.min(1, maxDimension / Math.max(width, height));
       const targetW = Math.max(1, Math.round(width * scale));
       const targetH = Math.max(1, Math.round(height * scale));
 
-      const canvas = document.createElement('canvas');
+      canvas = document.createElement('canvas');
       canvas.width = targetW;
       canvas.height = targetH;
       const ctx = canvas.getContext('2d');
-      if (!ctx) return null;
+      if (!ctx) {
+        canvas.width = 0;
+        canvas.height = 0;
+        return null;
+      }
 
       ctx.drawImage(bitmap, 0, 0, targetW, targetH);
-      return await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob((blob) => resolve(blob), 'image/webp', quality)
-      );
+      return await new Promise<Blob | null>((resolve) => {
+        canvas!.toBlob(
+          (blob) => {
+            if (canvas) {
+              canvas.width = 0;
+              canvas.height = 0;
+            }
+            resolve(blob);
+          },
+          'image/webp',
+          quality
+        );
+      });
     } finally {
       bitmap.close();
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
     }
   } catch {
     // 浏览器不支持直接解码 HEIC/DNG 等特殊原图格式时，安全跳过前端缩略图生成
@@ -113,6 +207,7 @@ export async function extractVideoMetaAndCover(
     };
 
     video.onseeked = () => {
+      let canvas: HTMLCanvasElement | null = null;
       try {
         const vw = video.videoWidth;
         const vh = video.videoHeight;
@@ -121,21 +216,33 @@ export async function extractVideoMetaAndCover(
           return;
         }
         const scale = Math.min(1, maxDimension / Math.max(vw, vh));
-        const canvas = document.createElement('canvas');
+        canvas = document.createElement('canvas');
         canvas.width = Math.max(1, Math.round(vw * scale));
         canvas.height = Math.max(1, Math.round(vh * scale));
         const ctx = canvas.getContext('2d');
         if (!ctx) {
+          canvas.width = 0;
+          canvas.height = 0;
           finish({ thumbBlob: null, durationSec });
           return;
         }
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         canvas.toBlob(
-          (blob) => finish({ thumbBlob: blob, durationSec }),
+          (blob) => {
+            if (canvas) {
+              canvas.width = 0;
+              canvas.height = 0;
+            }
+            finish({ thumbBlob: blob, durationSec });
+          },
           'image/webp',
           quality
         );
       } catch {
+        if (canvas) {
+          canvas.width = 0;
+          canvas.height = 0;
+        }
         finish({ thumbBlob: null, durationSec });
       }
     };
@@ -157,6 +264,7 @@ function putBinaryToUrl(
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', url, true);
+    xhr.timeout = 90_000;
     xhr.setRequestHeader('Content-Type', contentType);
 
     if (onProgress) {
@@ -169,12 +277,49 @@ function putBinaryToUrl(
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve();
       } else {
-        reject(new Error(`文件直传 R2 失败 (${xhr.status})`));
+        const retryable = xhr.status >= 500 || xhr.status === 429 || xhr.status === 408;
+        reject(new UploadTransferError(`文件直传 R2 失败 (${xhr.status})`, retryable));
       }
     };
-    xhr.onerror = () => reject(new Error('网络异常，直传 R2 失败'));
+    xhr.ontimeout = () => reject(new UploadTransferError('上传超时，请检查网络', true));
+    xhr.onerror = () => reject(new UploadTransferError('网络异常，直传 R2 失败', true));
     xhr.send(data);
   });
+}
+
+async function putBinaryWithRetry(
+  url: string,
+  data: Blob,
+  contentType: string,
+  onProgress?: (loaded: number, total: number) => void
+): Promise<void> {
+  const backoffs = [800, 2000];
+  let attempt = 0;
+  while (true) {
+    try {
+      await putBinaryToUrl(url, data, contentType, onProgress);
+      return;
+    } catch (err) {
+      if (attempt >= backoffs.length || !isRetryableError(err)) {
+        throw err;
+      }
+      onProgress?.(0, data.size);
+      await sleep(backoffs[attempt]);
+      attempt += 1;
+    }
+  }
+}
+
+async function withApiRetry<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (!isRetryableError(err)) {
+      throw err;
+    }
+    await sleep(800);
+    return fn();
+  }
 }
 
 /**
@@ -191,7 +336,7 @@ export async function uploadMediaToR2(
     onProgress?: (percent: number) => void;
   } = {}
 ): Promise<MediaUploadResult> {
-  const isVideo = file.type.startsWith('video/');
+  const { ext, isVideo, mimeType } = resolveMediaDescriptor(file);
   const mediaType: 'photo' | 'video' = isVideo ? 'video' : 'photo';
 
   let thumbBlob: Blob | null = null;
@@ -205,18 +350,17 @@ export async function uploadMediaToR2(
     thumbBlob = await compressImageToWebP(file, 1600, 0.82);
   }
 
-  const ext = getFileExtension(file);
-  const mimeType = file.type || (isVideo ? 'video/mp4' : 'application/octet-stream');
-
-  const presign = await apiFetch<PresignResponse>('/api/gallery/presign', {
-    method: 'POST',
-    body: JSON.stringify({
-      mediaType,
-      mimeType,
-      ext,
-      hasThumb: Boolean(thumbBlob)
+  const presign = await withApiRetry(() =>
+    apiFetch<PresignResponse>('/api/gallery/presign', {
+      method: 'POST',
+      body: JSON.stringify({
+        mediaType,
+        mimeType,
+        ext,
+        hasThumb: Boolean(thumbBlob)
+      })
     })
-  });
+  );
 
   const totalBytes = file.size + (thumbBlob?.size ?? 0);
   let loadedOrig = 0;
@@ -227,7 +371,7 @@ export async function uploadMediaToR2(
   };
 
   const uploadTasks: Promise<void>[] = [
-    putBinaryToUrl(presign.originalUploadUrl, file, mimeType, (loaded) => {
+    putBinaryWithRetry(presign.originalUploadUrl, file, mimeType, (loaded) => {
       loadedOrig = loaded;
       emitProgress();
     })
@@ -235,7 +379,7 @@ export async function uploadMediaToR2(
 
   if (thumbBlob && presign.thumbUploadUrl) {
     uploadTasks.push(
-      putBinaryToUrl(presign.thumbUploadUrl, thumbBlob, 'image/webp', (loaded) => {
+      putBinaryWithRetry(presign.thumbUploadUrl, thumbBlob, 'image/webp', (loaded) => {
         loadedThumb = loaded;
         emitProgress();
       })
@@ -245,28 +389,30 @@ export async function uploadMediaToR2(
   await Promise.all(uploadTasks);
   options.onProgress?.(100);
 
-  return apiFetch<MediaUploadResult>('/api/gallery/confirm', {
-    method: 'POST',
-    body: JSON.stringify({
-      id: presign.mediaId,
-      mediaType,
-      title:
-        options.title ||
-        file.name.replace(/\.[^.]+$/, '').slice(0, 60) ||
-        (isVideo ? '新日常视频' : '新回忆照片'),
-      location: options.location || '',
-      takenDate: new Date().toISOString().slice(0, 10),
-      thumbKey: thumbBlob ? presign.thumbKey : null,
-      thumbSizeBytes: thumbBlob ? thumbBlob.size : 0,
-      originalKey: presign.originalKey,
-      originalSizeBytes: file.size,
-      mimeType,
-      durationSec,
-      showInGallery: options.showInGallery ?? true,
-      visibility: options.visibility ?? 'shared',
-      notifyPush: options.notifyPush ?? false
+  return withApiRetry(() =>
+    apiFetch<MediaUploadResult>('/api/gallery/confirm', {
+      method: 'POST',
+      body: JSON.stringify({
+        id: presign.mediaId,
+        mediaType,
+        title:
+          options.title ||
+          file.name.replace(/\.[^.]+$/, '').slice(0, 60) ||
+          (isVideo ? '新日常视频' : '新回忆照片'),
+        location: options.location || '',
+        takenDate: new Date().toISOString().slice(0, 10),
+        thumbKey: thumbBlob ? presign.thumbKey : null,
+        thumbSizeBytes: thumbBlob ? thumbBlob.size : 0,
+        originalKey: presign.originalKey,
+        originalSizeBytes: file.size,
+        mimeType,
+        durationSec,
+        showInGallery: options.showInGallery ?? true,
+        visibility: options.visibility ?? 'shared',
+        notifyPush: options.notifyPush ?? false
+      })
     })
-  });
+  );
 }
 
 export function uploadPhotoToR2(
