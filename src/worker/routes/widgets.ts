@@ -49,6 +49,10 @@ const createWhisperSchema = z.object({
   sealed: z.boolean().default(true)
 });
 
+const updateWhisperSchema = z.object({
+  content: z.string().trim().min(1, '留言内容不能为空').max(1000)
+});
+
 const createFoodSchema = z.object({
   name: z.string().trim().min(1).max(40)
 });
@@ -164,6 +168,82 @@ widgetRoutes.post('/whispers', async (c) => {
     },
     201
   );
+});
+
+// PATCH /api/whispers/:id - 修改未拆封悄悄话（仅发信方且对方未拆封时可修改）
+widgetRoutes.patch('/whispers/:id', async (c) => {
+  const user = c.get('user');
+  const id = c.req.param('id');
+  const body = await c.req.json().catch(() => null);
+  const parsed = updateWhisperSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: parsed.error.issues[0]?.message || '留言内容不能为空' }, 400);
+  }
+
+  const result = await c.env.DB.prepare(
+    'UPDATE whispers SET content = ? WHERE id = ? AND author = ? AND sealed = 1 AND opened = 0'
+  )
+    .bind(parsed.data.content, id, user.id)
+    .run();
+
+  if (Number(result.meta?.changes ?? 0) === 0) {
+    const existing = await c.env.DB.prepare(
+      'SELECT id, author, sealed, opened FROM whispers WHERE id = ?'
+    )
+      .bind(id)
+      .first<Pick<WhisperRow, 'id' | 'author' | 'sealed' | 'opened'>>();
+
+    if (!existing) {
+      return c.json({ error: '未找到这条留言' }, 404);
+    }
+    if (existing.author !== user.id) {
+      return c.json({ error: '只能修改自己发出的悄悄话' }, 403);
+    }
+    return c.json({ error: '对方已经拆封了，无法再修改哦' }, 409);
+  }
+
+  const updated = await c.env.DB.prepare(
+    `SELECT id, author, content, sealed, opened, opened_at, received_by, created_at
+     FROM whispers WHERE id = ?`
+  )
+    .bind(id)
+    .first<WhisperRow>();
+
+  if (!updated) {
+    return c.json({ error: '未找到这条留言' }, 404);
+  }
+
+  return c.json(mapWhisper(updated));
+});
+
+// DELETE /api/whispers/:id - 撤回未拆封悄悄话（仅发信方且对方未拆封时可撤回）
+widgetRoutes.delete('/whispers/:id', async (c) => {
+  const user = c.get('user');
+  const id = c.req.param('id');
+
+  const result = await c.env.DB.prepare(
+    'DELETE FROM whispers WHERE id = ? AND author = ? AND sealed = 1 AND opened = 0'
+  )
+    .bind(id, user.id)
+    .run();
+
+  if (Number(result.meta?.changes ?? 0) === 0) {
+    const existing = await c.env.DB.prepare(
+      'SELECT id, author, sealed, opened FROM whispers WHERE id = ?'
+    )
+      .bind(id)
+      .first<Pick<WhisperRow, 'id' | 'author' | 'sealed' | 'opened'>>();
+
+    if (!existing) {
+      return c.json({ error: '未找到这条留言' }, 404);
+    }
+    if (existing.author !== user.id) {
+      return c.json({ error: '只能撤回自己发出的悄悄话' }, 403);
+    }
+    return c.json({ error: '对方已经拆封了，无法撤回哦' }, 409);
+  }
+
+  return c.json({ ok: true, id });
 });
 
 // POST /api/whispers/:id/unseal - 拆封悄悄话（仅收信方可拆封）

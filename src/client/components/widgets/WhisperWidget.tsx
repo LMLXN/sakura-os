@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Heart, History, Lock, Mail, MailOpen, Send } from 'lucide-react';
+import { Check, Heart, History, Lock, Mail, MailOpen, Pencil, Send, Undo2 } from 'lucide-react';
 import { formatRelativeTime } from '../../lib/calendar';
 import type { UserId, UserProfile, WhisperItem } from '../../types';
 
@@ -15,6 +15,8 @@ interface WhisperWidgetProps {
   onUnsealWhisper: (id: string) => Promise<void>;
   onToggleReceive: (whisper: WhisperItem) => Promise<void>;
   onLoadAllHistory: () => Promise<void>;
+  onUpdateWhisper: (id: string, content: string) => Promise<void>;
+  onRecallWhisper: (id: string) => Promise<void>;
 }
 
 export function WhisperWidget({
@@ -28,7 +30,9 @@ export function WhisperWidget({
   onSendWhisper,
   onUnsealWhisper,
   onToggleReceive,
-  onLoadAllHistory
+  onLoadAllHistory,
+  onUpdateWhisper,
+  onRecallWhisper
 }: WhisperWidgetProps) {
   const [writing, setWriting] = useState(false);
   const [draft, setDraft] = useState('');
@@ -37,6 +41,11 @@ export function WhisperWidget({
   const [heartBurstId, setHeartBurstId] = useState<string | null>(null);
   const [justUnsealedId, setJustUnsealedId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [editingWhisperId, setEditingWhisperId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [confirmRecallId, setConfirmRecallId] = useState<string | null>(null);
+  const [recallingId, setRecallingId] = useState<string | null>(null);
 
   const glassCard = isDark
     ? 'bg-[#2A1523]/72 border-pink-200/15 shadow-[0_12px_36px_-10px_rgba(0,0,0,0.55)] text-pink-50'
@@ -98,8 +107,54 @@ export function WhisperWidget({
     const next = !showHistory;
     setShowHistory(next);
     setWriting(false);
+    setEditingWhisperId(null);
+    setConfirmRecallId(null);
     if (next && whispersTotal > whispers.length) {
       void onLoadAllHistory();
+    }
+  };
+
+  const startEditWhisper = (whisper: WhisperItem) => {
+    setEditingWhisperId(whisper.id);
+    setEditDraft(whisper.content);
+    setConfirmRecallId(null);
+  };
+
+  const cancelEditWhisper = () => {
+    setEditingWhisperId(null);
+    setEditDraft('');
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent, whisper: WhisperItem) => {
+    e.preventDefault();
+    const text = editDraft.trim();
+    if (!text || text === whisper.content.trim() || savingEdit) return;
+    setSavingEdit(true);
+    try {
+      await onUpdateWhisper(whisper.id, text);
+      setEditingWhisperId(null);
+      setEditDraft('');
+    } catch {
+      // handled by parent toast
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleConfirmRecall = async (id: string) => {
+    if (recallingId) return;
+    setRecallingId(id);
+    try {
+      await onRecallWhisper(id);
+      setConfirmRecallId(null);
+      if (editingWhisperId === id) {
+        setEditingWhisperId(null);
+        setEditDraft('');
+      }
+    } catch {
+      // handled by parent toast
+    } finally {
+      setRecallingId(null);
     }
   };
 
@@ -147,6 +202,8 @@ export function WhisperWidget({
             setWriting((v) => !v);
             setShowHistory(false);
             setDraft('');
+            setEditingWhisperId(null);
+            setConfirmRecallId(null);
           }}
           className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-gradient-to-r from-rose-500 to-pink-500 text-white shadow-sm active:scale-95 transition-transform shrink-0"
         >
@@ -228,10 +285,97 @@ export function WhisperWidget({
                     </div>
                     {locked ? (
                       w.author === currentUser ? (
-                        <div className={`text-[11px] flex items-center gap-1 ${mutedText}`}>
-                          <Lock className="w-3 h-3 text-rose-400" />
-                          <span>已悄悄封存，等待 {users[partnerId].name} 拆封</span>
-                        </div>
+                        editingWhisperId === w.id ? (
+                          <form onSubmit={(e) => void handleSaveEdit(e, w)} className="space-y-2 mt-1">
+                            <textarea
+                              rows={2}
+                              value={editDraft}
+                              onChange={(e) => setEditDraft(e.target.value)}
+                              className={`w-full text-xs p-2 rounded-xl border outline-none resize-none leading-relaxed ${
+                                isDark
+                                  ? 'bg-black/30 border-pink-200/20 text-pink-50'
+                                  : 'bg-white border-rose-200 text-slate-800'
+                              }`}
+                            />
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={cancelEditWhisper}
+                                disabled={savingEdit}
+                                className={`px-2.5 py-1 rounded-full text-[10px] font-medium ${
+                                  isDark ? 'bg-white/10 text-pink-100' : 'bg-slate-100 text-slate-600'
+                                }`}
+                              >
+                                取消
+                              </button>
+                              <button
+                                type="submit"
+                                disabled={savingEdit || !editDraft.trim() || editDraft.trim() === w.content.trim()}
+                                className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-rose-500 text-white disabled:opacity-50"
+                              >
+                                {savingEdit ? '保存中…' : '保存修改'}
+                              </button>
+                            </div>
+                          </form>
+                        ) : (
+                          <div className="space-y-1.5">
+                            <div className={`text-[11px] flex items-center gap-1 ${mutedText}`}>
+                              <Lock className="w-3 h-3 text-rose-400 shrink-0" />
+                              <span>已悄悄封存，等待 {users[partnerId].name} 拆封</span>
+                            </div>
+                            <div className="flex items-center justify-end gap-1.5">
+                              {confirmRecallId === w.id ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmRecallId(null)}
+                                    disabled={recallingId === w.id}
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${
+                                      isDark ? 'bg-white/10 text-pink-100' : 'bg-slate-100 text-slate-600'
+                                    }`}
+                                  >
+                                    取消
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleConfirmRecall(w.id)}
+                                    disabled={recallingId === w.id}
+                                    className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500 text-white disabled:opacity-50"
+                                  >
+                                    {recallingId === w.id ? '撤回中…' : '确认撤回'}
+                                  </button>
+                                </>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => startEditWhisper(w)}
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-medium inline-flex items-center gap-1 transition-colors ${
+                                      isDark
+                                        ? 'bg-white/10 text-pink-100 hover:bg-white/15'
+                                        : 'bg-rose-50 text-rose-600 hover:bg-rose-100'
+                                    }`}
+                                  >
+                                    <Pencil className="w-2.5 h-2.5" />
+                                    修改
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmRecallId(w.id)}
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-medium inline-flex items-center gap-1 transition-colors ${
+                                      isDark
+                                        ? 'bg-white/10 text-rose-200 hover:bg-rose-500/20'
+                                        : 'bg-white text-slate-600 border border-rose-200/70 hover:text-rose-600'
+                                    }`}
+                                  >
+                                    <Undo2 className="w-2.5 h-2.5" />
+                                    撤回
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        )
                       ) : (
                         <button
                           type="button"
@@ -271,44 +415,155 @@ export function WhisperWidget({
           </div>
         ) : isLatestSealed ? (
           isLatestAuthor ? (
-            <div
-              className={`w-full rounded-2xl p-3.5 border text-left relative overflow-hidden ${
-                isDark
-                  ? 'bg-gradient-to-br from-rose-950/50 via-[#35172A]/70 to-pink-950/50 border-rose-400/20'
-                  : 'bg-gradient-to-br from-[#FFF1F5] via-[#FFE4EC] to-[#FCE7F3] border-rose-200/75 shadow-inner'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="relative shrink-0">
-                    <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-rose-400 to-pink-500 text-white flex items-center justify-center shadow-md">
-                      <Mail className="w-5 h-5" />
-                    </div>
-                    <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-white text-rose-500 flex items-center justify-center shadow-sm">
-                      <Lock className="w-2.5 h-2.5" />
-                    </span>
-                  </div>
-                  <div className="min-w-0">
-                    <div className={`text-xs font-bold flex items-center gap-1.5 ${strongText}`}>
-                      <span>写给 {users[partnerId].name} 的悄悄话</span>
-                    </div>
-                    <p className={`text-[11px] mt-0.5 ${mutedText}`}>
-                      已贴上樱花封口 · 等待 {users[partnerId].name} 点开拆封
-                    </p>
-                  </div>
+            editingWhisperId === latestWhisper.id ? (
+              <form
+                onSubmit={(e) => void handleSaveEdit(e, latestWhisper)}
+                className="space-y-2.5 animate-fade-in"
+              >
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className={`font-semibold flex items-center gap-1 ${strongText}`}>
+                    <Lock className="w-3 h-3 text-rose-500" />
+                    修改未拆封的悄悄话
+                  </span>
+                  <span className={mutedText}>修改后仍保持封存</span>
                 </div>
-                <span
-                  className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1 ${
+                <textarea
+                  rows={2}
+                  value={editDraft}
+                  onChange={(e) => setEditDraft(e.target.value)}
+                  className={`w-full text-xs p-2.5 rounded-2xl border outline-none resize-none leading-relaxed ${
                     isDark
-                      ? 'bg-white/10 text-pink-200/80'
-                      : 'bg-white/75 text-rose-500/80 border border-rose-200/60'
+                      ? 'bg-black/25 border-pink-200/15 text-pink-50 placeholder:text-pink-200/40'
+                      : 'bg-white/85 border-rose-200/80 text-slate-800'
+                  }`}
+                />
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={cancelEditWhisper}
+                    disabled={savingEdit}
+                    className={`px-3 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                      isDark
+                        ? 'bg-white/10 text-pink-100 hover:bg-white/15'
+                        : 'bg-white border border-rose-200/80 text-slate-600 hover:bg-rose-50'
+                    }`}
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={
+                      savingEdit ||
+                      !editDraft.trim() ||
+                      editDraft.trim() === latestWhisper.content.trim()
+                    }
+                    className="px-3.5 py-1 rounded-full text-[11px] font-semibold bg-gradient-to-r from-rose-500 to-pink-500 text-white shadow-sm active:scale-95 transition-transform disabled:opacity-50"
+                  >
+                    {savingEdit ? '保存中…' : '保存修改'}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div
+                className={`w-full rounded-2xl p-3.5 border text-left relative overflow-hidden space-y-3 ${
+                  isDark
+                    ? 'bg-gradient-to-br from-rose-950/50 via-[#35172A]/70 to-pink-950/50 border-rose-400/20'
+                    : 'bg-gradient-to-br from-[#FFF1F5] via-[#FFE4EC] to-[#FCE7F3] border-rose-200/75 shadow-inner'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="relative shrink-0">
+                      <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-rose-400 to-pink-500 text-white flex items-center justify-center shadow-md">
+                        <Mail className="w-5 h-5" />
+                      </div>
+                      <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-white text-rose-500 flex items-center justify-center shadow-sm">
+                        <Lock className="w-2.5 h-2.5" />
+                      </span>
+                    </div>
+                    <div className="min-w-0">
+                      <div className={`text-xs font-bold flex items-center gap-1.5 ${strongText}`}>
+                        <span>写给 {users[partnerId].name} 的悄悄话</span>
+                      </div>
+                      <p className={`text-[11px] mt-0.5 ${mutedText}`}>
+                        已贴上樱花封口 · 等待 {users[partnerId].name} 点开拆封
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1 ${
+                      isDark
+                        ? 'bg-white/10 text-pink-200/80'
+                        : 'bg-white/75 text-rose-500/80 border border-rose-200/60'
+                    }`}
+                  >
+                    <Lock className="w-3 h-3" />
+                    等待拆封
+                  </span>
+                </div>
+
+                <div
+                  className={`pt-2.5 border-t flex items-center justify-between gap-2 ${
+                    isDark ? 'border-pink-200/12' : 'border-rose-200/60'
                   }`}
                 >
-                  <Lock className="w-3 h-3" />
-                  等待拆封
-                </span>
+                  <span className={`text-[10px] ${mutedText}`}>TA 拆封前可修改或撤回</span>
+                  <div className="flex items-center gap-1.5">
+                    {confirmRecallId === latestWhisper.id ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRecallId(null)}
+                          disabled={recallingId === latestWhisper.id}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                            isDark
+                              ? 'bg-white/10 text-pink-100'
+                              : 'bg-white/85 text-slate-600 border border-rose-200/60'
+                          }`}
+                        >
+                          取消
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleConfirmRecall(latestWhisper.id)}
+                          disabled={recallingId === latestWhisper.id}
+                          className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-500 text-white shadow-sm active:scale-95 transition-transform disabled:opacity-60"
+                        >
+                          {recallingId === latestWhisper.id ? '撤回中…' : '确认撤回'}
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => startEditWhisper(latestWhisper)}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-medium inline-flex items-center gap-1 transition-all active:scale-95 ${
+                            isDark
+                              ? 'bg-white/10 text-pink-100 hover:bg-white/15'
+                              : 'bg-white/85 text-rose-600 border border-rose-200/70 hover:bg-white'
+                          }`}
+                        >
+                          <Pencil className="w-3 h-3" />
+                          修改消息
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRecallId(latestWhisper.id)}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-medium inline-flex items-center gap-1 transition-all active:scale-95 ${
+                            isDark
+                              ? 'bg-white/10 text-rose-200 hover:bg-rose-500/20'
+                              : 'bg-white/85 text-slate-600 border border-rose-200/70 hover:text-rose-600'
+                          }`}
+                        >
+                          <Undo2 className="w-3 h-3" />
+                          撤回消息
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
               </div>
-            </div>
+            )
           ) : (
             <button
               type="button"

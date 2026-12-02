@@ -1,10 +1,18 @@
-import type { AnniversaryConfig, PushConfig } from '../types';
+import type { AnniversaryConfig, BucketCategoryItem, PushConfig } from '../types';
 
 export const DEFAULT_ANNIVERSARY: AnniversaryConfig = {
   startDateTime: '2025-04-18T20:00:00',
   nextTitle: '在一起两周年',
   nextDate: '2027-04-18'
 };
+
+export const BUCKET_CATEGORIES_KEY = 'bucket_categories';
+
+export const DEFAULT_BUCKET_CATEGORIES: BucketCategoryItem[] = [
+  { id: 'cat-100-things', name: '100件小事' },
+  { id: 'cat-food-spots', name: '探店打卡' },
+  { id: 'cat-travel', name: '旅行愿望' }
+];
 
 export const DEFAULT_PUSH_CONFIG: PushConfig = {
   channel: 'pushplus',
@@ -44,6 +52,66 @@ export async function setSettingJson(db: D1Database, key: string, value: unknown
     )
     .bind(key, JSON.stringify(value), now)
     .run();
+}
+
+export function buildSetBucketCategoriesStmt(
+  db: D1Database,
+  categories: BucketCategoryItem[]
+): D1PreparedStatement {
+  const now = Date.now();
+  return db
+    .prepare(
+      `INSERT INTO app_settings (key, value, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+    )
+    .bind(BUCKET_CATEGORIES_KEY, JSON.stringify(categories), now);
+}
+
+function normalizeBucketCategories(raw: unknown): BucketCategoryItem[] {
+  if (!Array.isArray(raw)) return [];
+  const seenIds = new Set<string>();
+  const seenNames = new Set<string>();
+  const result: BucketCategoryItem[] = [];
+
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const item = entry as { id?: unknown; name?: unknown };
+    const id = typeof item.id === 'string' ? item.id.trim() : '';
+    const name = typeof item.name === 'string' ? item.name.trim() : '';
+    if (!id || !name || name === '全部') continue;
+    if (seenIds.has(id) || seenNames.has(name)) continue;
+    seenIds.add(id);
+    seenNames.add(name);
+    result.push({ id, name });
+  }
+
+  return result;
+}
+
+export async function getBucketCategories(db: D1Database): Promise<BucketCategoryItem[]> {
+  const row = await db
+    .prepare('SELECT value FROM app_settings WHERE key = ?')
+    .bind(BUCKET_CATEGORIES_KEY)
+    .first<{ value: string }>();
+
+  if (!row) {
+    return DEFAULT_BUCKET_CATEGORIES.map((c) => ({ ...c }));
+  }
+
+  try {
+    const parsed = JSON.parse(row.value) as unknown;
+    return normalizeBucketCategories(parsed);
+  } catch {
+    return DEFAULT_BUCKET_CATEGORIES.map((c) => ({ ...c }));
+  }
+}
+
+export async function setBucketCategories(
+  db: D1Database,
+  categories: BucketCategoryItem[]
+): Promise<void> {
+  await setSettingJson(db, BUCKET_CATEGORIES_KEY, categories);
 }
 
 export async function getAnniversaryConfig(db: D1Database): Promise<AnniversaryConfig> {

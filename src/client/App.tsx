@@ -13,9 +13,10 @@ import {
   X
 } from 'lucide-react';
 import {
+  ApiError,
   apiFetch,
-  registerAuthExpiredHandler,
-  setStoredDevUser
+  logoutSession,
+  registerAuthRequiredHandler
 } from './lib/api';
 import {
   registerNativeNotificationTapHandler,
@@ -30,6 +31,7 @@ import type {
   PushConfig,
   R2UsageSummary,
   UserId,
+  UserProfile,
   WhisperItem
 } from './types';
 import { LoveClockWidget } from './components/widgets/LoveClockWidget';
@@ -43,6 +45,7 @@ import { TimelineApp } from './components/apps/TimelineApp';
 import { BucketApp } from './components/apps/BucketApp';
 import { SettingsApp } from './components/apps/SettingsApp';
 import { DesktopSkeleton } from './components/Skeletons';
+import { IdentityGate } from './components/IdentityGate';
 
 const THEME_STORAGE_KEY = 'sakuraos_theme';
 
@@ -59,6 +62,7 @@ function loadInitialDark(): boolean {
 
 export default function App() {
   const [data, setData] = useState<BootstrapPayload | null>(null);
+  const [needsAuth, setNeedsAuth] = useState<boolean>(false);
   const [bootError, setBootError] = useState<string | null>(null);
   const [isDark, setIsDark] = useState<boolean>(loadInitialDark);
   const [activeApp, setActiveApp] = useState<AppId | null>(null);
@@ -92,9 +96,15 @@ export default function App() {
     syncStatusBarTheme(isDark);
   }, [isDark]);
 
-  // 注册 401 / Access 过期重载回调
+  // 注册 401 / 未验证身份回调：直接切换回邮箱/用户名识别界面
   useEffect(() => {
-    registerAuthExpiredHandler((msg) => showToast(msg));
+    registerAuthRequiredHandler((msg) => {
+      setData(null);
+      setActiveApp(null);
+      setNeedsAuth(true);
+      setBootError(null);
+      if (msg) showToast(msg);
+    });
   }, [showToast]);
 
   // 响应式断点与每秒全局时钟
@@ -114,9 +124,17 @@ export default function App() {
   const fetchBootstrap = useCallback(async () => {
     setBootError(null);
     try {
-      const payload = await apiFetch<BootstrapPayload>('/api/bootstrap');
+      const payload = await apiFetch<BootstrapPayload>('/api/bootstrap', {
+        skipAuthHandler: true
+      });
       setData(payload);
+      setNeedsAuth(false);
     } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || err.code === 'AUTH_REQUIRED')) {
+        setData(null);
+        setNeedsAuth(true);
+        return;
+      }
       setBootError(err instanceof Error ? err.message : '加载首屏数据失败');
     }
   }, []);
@@ -315,6 +333,69 @@ export default function App() {
     }
   };
 
+  const handleUpdateWhisper = async (id: string, content: string) => {
+    try {
+      const updated = await apiFetch<WhisperItem>(`/api/whispers/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ content })
+      });
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              whispers: prev.whispers.map((w) => (w.id === id ? updated : w))
+            }
+          : prev
+      );
+      showToast('已修改未拆封的悄悄话');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        showToast(err.message);
+        void fetchBootstrap();
+      } else {
+        showToast(err instanceof Error ? err.message : '修改失败');
+      }
+      throw err;
+    }
+  };
+
+  const handleRecallWhisper = async (id: string) => {
+    try {
+      await apiFetch<{ ok: boolean; id: string }>(`/api/whispers/${id}`, {
+        method: 'DELETE'
+      });
+      let shouldRefill = false;
+      setData((prev) => {
+        if (!prev) return prev;
+        const remaining = prev.whispers.filter((w) => w.id !== id);
+        const nextTotal = Math.max(0, prev.whispersTotal - 1);
+        if (remaining.length === 0 && nextTotal > 0) {
+          shouldRefill = true;
+        }
+        return {
+          ...prev,
+          whispers: remaining,
+          whispersTotal: nextTotal
+        };
+      });
+      if (shouldRefill) {
+        const res = await apiFetch<{ items: WhisperItem[]; total: number }>('/api/whispers?limit=50');
+        setData((prev) =>
+          prev ? { ...prev, whispers: res.items, whispersTotal: res.total } : prev
+        );
+      }
+      showToast('已撤回该条未拆封消息');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        showToast(err.message);
+        void fetchBootstrap();
+      } else {
+        showToast(err instanceof Error ? err.message : '撤回失败');
+      }
+      throw err;
+    }
+  };
+
   const handleAddFood = async (name: string) => {
     try {
       const created = await apiFetch<FoodItem>('/api/foods', {
@@ -397,10 +478,24 @@ export default function App() {
     }
   };
 
-  const handleSwitchDevUser = async (uid: UserId) => {
-    setStoredDevUser(uid);
+  const handleLoginSuccess = async (loggedInUser: UserProfile) => {
+    setNeedsAuth(false);
+    setBootError(null);
     await fetchBootstrap();
-    showToast(`本地联调已切换为「${data?.users[uid].name ?? uid}」`);
+    showToast(`欢迎回来，${loggedInUser.name} ${loggedInUser.badge}`);
+  };
+
+  const handleLogout = async () => {
+    try {
+      await logoutSession();
+    } catch {
+      // 忽略网络异常，强制切回登录页
+    }
+    setActiveApp(null);
+    setData(null);
+    setBootError(null);
+    setNeedsAuth(true);
+    showToast('已退出当前身份');
   };
 
   const handleR2Update = useCallback((usage: R2UsageSummary) => {
@@ -444,6 +539,8 @@ export default function App() {
           onUnsealWhisper={handleUnsealWhisper}
           onToggleReceive={handleToggleReceiveWhisper}
           onLoadAllHistory={handleLoadAllWhispers}
+          onUpdateWhisper={handleUpdateWhisper}
+          onRecallWhisper={handleRecallWhisper}
         />
         <FoodWheelWidget
           foods={data.foods}
@@ -480,13 +577,13 @@ export default function App() {
         return (
           <SettingsApp
             user={data.user}
-            isDevMock={data.isDevMock}
             siteUrl={data.siteUrl}
             r2BucketName={data.r2BucketName}
             pushConfig={data.pushConfig}
             isDark={isDark}
             onSavePushConfig={handleSavePushConfig}
             onTestPush={handleTestPush}
+            onLogout={handleLogout}
           />
         );
       case 'gallery':
@@ -546,39 +643,15 @@ export default function App() {
         </div>
       )}
 
-      {/* 本地开发联调身份切换条（生产环境自动隐藏） */}
-      {data?.isDevMock && (
-        <div className="relative z-30 flex justify-center pt-2 px-3">
-          <div
-            className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-full backdrop-blur-2xl border text-[11px] ${
-              isDark
-                ? 'bg-[#2A1523]/75 border-pink-200/15 text-pink-200'
-                : 'bg-white/75 border-white/90 text-slate-600 shadow-sm'
-            }`}
-          >
-            <span className="text-[10px] opacity-75 pl-1">本地 Mock 身份</span>
-            {(['A', 'B'] as UserId[]).map((uid) => (
-              <button
-                key={uid}
-                type="button"
-                onClick={() => void handleSwitchDevUser(uid)}
-                className={`px-2 py-0.5 rounded-full flex items-center gap-1 font-medium transition-all ${
-                  data.user.id === uid
-                    ? 'bg-gradient-to-r from-rose-500 to-pink-500 text-white shadow-sm'
-                    : 'hover:text-rose-500'
-                }`}
-              >
-                <span>{data.users[uid].badge}</span>
-                <span>{data.users[uid].name}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* 首屏加载骨架屏 / 错误重试态 */}
+      {/* 首屏加载骨架屏 / 身份识别门禁 / 错误重试态 */}
       {!data ? (
-        bootError ? (
+        needsAuth ? (
+          <IdentityGate
+            isDark={isDark}
+            onToggleTheme={() => setIsDark((v) => !v)}
+            onSuccess={(loggedInUser) => void handleLoginSuccess(loggedInUser)}
+          />
+        ) : bootError ? (
           <main className="relative z-10 min-h-screen flex items-center justify-center p-6">
             <div
               className={`w-full max-w-sm rounded-[26px] border p-6 text-center backdrop-blur-xl ${glassCard}`}
@@ -612,7 +685,7 @@ export default function App() {
               </h1>
               <p className={`text-[11px] flex items-center gap-1 mt-0.5 ${mutedText}`}>
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                SakuraOS · 双人私密空间已加密
+                SakuraOS · 双人私密空间已验证
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -752,7 +825,7 @@ export default function App() {
             <div className="flex items-center gap-3.5">
               <span className="flex items-center gap-1 text-emerald-500 font-medium">
                 <ShieldCheck className="w-3.5 h-3.5" />
-                {data.isDevMock ? '本地联调模式' : 'Access 双人白名单'}
+                双人白名单已验证
               </span>
               <button
                 type="button"
@@ -764,10 +837,15 @@ export default function App() {
                 {isDark ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
                 <span>{isDark ? '暗夜莓果' : '樱花浅色'}</span>
               </button>
-              <span className="flex items-center gap-1.5 font-medium">
+              <button
+                type="button"
+                onClick={() => setActiveApp('settings')}
+                title="查看身份与系统设置"
+                className="flex items-center gap-1.5 font-medium hover:text-rose-500 transition-colors"
+              >
                 <span>{data.user.badge}</span>
                 <span>{data.user.name}</span>
-              </span>
+              </button>
               <span className="tabular-nums font-medium">{nowTime}</span>
             </div>
           </header>

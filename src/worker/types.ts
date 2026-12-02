@@ -16,6 +16,11 @@ export interface AnniversaryConfig {
   nextDate: string;
 }
 
+export interface BucketCategoryItem {
+  id: string;
+  name: string;
+}
+
 export type PushChannel = 'pushplus' | 'wecom';
 
 export type PushEventType = 'whisper' | 'mood' | 'journal' | 'gallery' | 'bucket';
@@ -46,15 +51,13 @@ export interface Env {
   USER_B_EMAIL: string;
   USER_B_NAME: string;
 
-  CF_ACCESS_TEAM_DOMAIN: string;
-  CF_ACCESS_AUD: string;
-
   R2_ACCOUNT_ID: string;
   R2_BUCKET_NAME: string;
   R2_LIMIT_GB: string;
   SITE_URL: string;
 
   // Secrets (wrangler secret put)
+  SESSION_SECRET?: string;
   R2_ACCESS_KEY_ID?: string;
   R2_SECRET_ACCESS_KEY?: string;
   PUSHPLUS_TOKEN_A?: string;
@@ -66,9 +69,6 @@ export interface Env {
   NTFY_TOPIC_A?: string;
   NTFY_TOPIC_B?: string;
   FCM_SERVICE_ACCOUNT_JSON?: string;
-
-  // Local dev only (.dev.vars)
-  DEV_MOCK_USER?: string;
 }
 
 export interface AppVariables {

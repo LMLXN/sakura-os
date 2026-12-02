@@ -25,16 +25,14 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webp}'],
         navigateFallback: '/index.html',
-        // 严禁拦截 API 和 Cloudflare Access 鉴权路径，避免 30 天免登过期时 PWA 白屏卡死
+        // 严禁拦截 API 和 Cloudflare 系统路径，避免鉴权与网络请求被离线缓存干扰
         navigateFallbackDenylist: [/^\/api\//, /^\/cdn-cgi\//],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,
         runtimeCaching: [
           {
-            urlPattern: ({ url }) =>
-              url.pathname.startsWith('/cdn-cgi/access/') ||
-              url.pathname.startsWith('/cdn-cgi/'),
+            urlPattern: ({ url }) => url.pathname.startsWith('/cdn-cgi/'),
             handler: 'NetworkOnly'
           },
           {

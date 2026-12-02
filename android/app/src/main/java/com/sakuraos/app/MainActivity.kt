@@ -158,10 +158,7 @@ class MainActivity : AppCompatActivity() {
                 val uri = request?.url ?: return false
                 val host = uri.host?.lowercase().orEmpty()
                 val siteHost = Uri.parse(BuildConfig.SITE_URL).host?.lowercase().orEmpty()
-                val isInternal = host == siteHost ||
-                    host.endsWith(".cloudflareaccess.com") ||
-                    host == "cloudflareaccess.com"
-                if (isInternal) {
+                if (host == siteHost) {
                     return false
                 }
                 runCatching {

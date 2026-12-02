@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BatteryCharging, Bell, Globe, MessageCircle, ShieldCheck, Smartphone, Wifi } from 'lucide-react';
+import { BatteryCharging, Bell, Globe, LogOut, MessageCircle, ShieldCheck, Smartphone, Wifi } from 'lucide-react';
 import { formatSessionRemaining } from '../../lib/calendar';
 import {
   getNativeBridge,
@@ -11,13 +11,13 @@ import type { PushChannel, PushConfig, PushPrefs, UserProfile } from '../../type
 
 interface SettingsAppProps {
   user: UserProfile;
-  isDevMock: boolean;
   siteUrl: string;
   r2BucketName: string;
   pushConfig: PushConfig;
   isDark: boolean;
   onSavePushConfig: (next: PushConfig) => Promise<void>;
   onTestPush: () => Promise<void>;
+  onLogout: () => Promise<void>;
 }
 
 const PREF_ROWS: Array<{ key: keyof PushPrefs; label: string; desc: string }> = [
@@ -30,15 +30,16 @@ const PREF_ROWS: Array<{ key: keyof PushPrefs; label: string; desc: string }> = 
 
 export function SettingsApp({
   user,
-  isDevMock,
   siteUrl,
   r2BucketName,
   pushConfig,
   isDark,
   onSavePushConfig,
-  onTestPush
+  onTestPush,
+  onLogout
 }: SettingsAppProps) {
   const [testing, setTesting] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const isNativeApp = isNativeAndroidApp();
   const [keepAliveEnabled, setKeepAliveEnabled] = useState<boolean>(() => {
     try {
@@ -136,6 +137,16 @@ export function SettingsApp({
     }
   };
 
+  const handleLogoutClick = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await onLogout();
+    } finally {
+      setLoggingOut(false);
+    }
+  };
+
   const displayHost = (() => {
     try {
       return siteUrl ? new URL(siteUrl).host : window.location.host;
@@ -151,7 +162,7 @@ export function SettingsApp({
 
   return (
     <div className="space-y-4">
-      {/* Cloudflare Zero Trust Access & 域名/PWA 状态 */}
+      {/* 身份识别与空间配置 */}
       <div className={`rounded-[22px] border p-4 space-y-3 ${cardStyle}`}>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -159,12 +170,12 @@ export function SettingsApp({
               <ShieldCheck className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold">Cloudflare Access 与空间配置</h3>
-              <p className={`text-[11px] ${muted}`}>仅放行双人白名单邮箱 · 30 天免登</p>
+              <h3 className="text-sm font-bold">身份识别与空间配置</h3>
+              <p className={`text-[11px] ${muted}`}>邮箱或用户名直接识别 · 双人白名单保护</p>
             </div>
           </div>
           <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 text-[10px] font-semibold">
-            {isDevMock ? '本地联调' : '已保护'}
+            已验证
           </span>
         </div>
 
@@ -174,13 +185,13 @@ export function SettingsApp({
           }`}
         >
           <div className="flex justify-between gap-2">
-            <span className={muted}>当前鉴权身份</span>
+            <span className={muted}>当前登录身份</span>
             <span className="font-semibold">
-              {user.name} ({user.email})
+              {user.badge} {user.name} ({user.email})
             </span>
           </div>
           <div className="flex justify-between gap-2">
-            <span className={muted}>Access 30天免登剩余</span>
+            <span className={muted}>登录状态有效期</span>
             <span className="font-semibold text-rose-500 tabular-nums">
               {formatSessionRemaining(user.sessionExp)}
             </span>
@@ -193,17 +204,30 @@ export function SettingsApp({
             </span>
           </div>
           <div className="flex justify-between gap-2">
-            <span className={muted}>运行模式与登录安全</span>
+            <span className={muted}>运行模式</span>
             <span className="font-medium text-emerald-500">
               {isNativeApp
                 ? `原生 App v${getNativeBridge()?.getAppVersion() || '1.0'}`
                 : isStandalone
                   ? '已安装 PWA'
-                  : '浏览器模式'}{' '}
-              · /cdn-cgi/access/* 跳过缓存
+                  : '浏览器模式'}
             </span>
           </div>
         </div>
+
+        <button
+          type="button"
+          disabled={loggingOut}
+          onClick={() => void handleLogoutClick()}
+          className={`w-full py-2.5 rounded-full border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-95 disabled:opacity-60 ${
+            isDark
+              ? 'border-pink-200/20 bg-white/5 hover:bg-white/10 text-pink-100'
+              : 'border-rose-200 bg-rose-50/80 hover:bg-rose-100/80 text-rose-600'
+          }`}
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          {loggingOut ? '正在退出当前身份…' : '切换身份 / 退出登录'}
+        </button>
       </div>
 
       {/* 原生 Android App 保活与离线推送控制（仅在 SakuraOS.apk 内显示） */}

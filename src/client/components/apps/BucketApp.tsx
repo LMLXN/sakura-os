@@ -1,42 +1,103 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Circle, Trash2 } from 'lucide-react';
+import {
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Circle,
+  Pencil,
+  Plus,
+  SlidersHorizontal,
+  Trash2,
+  X
+} from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { BucketSkeleton, ErrorRetryCard } from '../Skeletons';
-import type { BucketCategory, BucketItem } from '../../types';
+import type { BucketCategoryItem, BucketItem } from '../../types';
 
 interface BucketAppProps {
   isDark: boolean;
   showToast: (msg: string) => void;
 }
 
-const FILTER_CATEGORIES: Array<'全部' | BucketCategory> = [
-  '全部',
-  '100件小事',
-  '探店打卡',
-  '旅行愿望'
-];
+interface BucketListResponse {
+  categories: BucketCategoryItem[];
+  items: BucketItem[];
+}
+
+interface CategoryMutationResponse {
+  category?: BucketCategoryItem;
+  categories: BucketCategoryItem[];
+  oldName?: string;
+  newName?: string;
+}
+
+interface CategoryDeleteResponse {
+  ok: boolean;
+  id: string;
+  deletedName: string;
+  categories: BucketCategoryItem[];
+  mode: 'empty' | 'move' | 'delete_items';
+  movedTo: string | null;
+}
 
 export function BucketApp({ isDark, showToast }: BucketAppProps) {
+  const [categories, setCategories] = useState<BucketCategoryItem[]>([]);
   const [items, setItems] = useState<BucketItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [category, setCategory] = useState<'全部' | BucketCategory>('全部');
+  const [category, setCategory] = useState<string>('全部');
   const [newTitle, setNewTitle] = useState('');
-  const [newCat, setNewCat] = useState<BucketCategory>('100件小事');
+  const [newCat, setNewCat] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
   const [rippleId, setRippleId] = useState<string | null>(null);
+
+  // 清单主体管理状态
+  const [managingCats, setManagingCats] = useState(false);
+  const [newCatName, setNewCatName] = useState('');
+  const [creatingCat, setCreatingCat] = useState(false);
+  const [editingCatId, setEditingCatId] = useState<string | null>(null);
+  const [editCatName, setEditCatName] = useState('');
+  const [savingCatId, setSavingCatId] = useState<string | null>(null);
+  const [deletingCatId, setDeletingCatId] = useState<string | null>(null);
+  const [moveTargetCatId, setMoveTargetCatId] = useState<string>('');
+  const [busyDeleteCatId, setBusyDeleteCatId] = useState<string | null>(null);
+  const [reorderingCatId, setReorderingCatId] = useState<string | null>(null);
+
+  // 子条目内联编辑与删除确认状态
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [editItemTitle, setEditItemTitle] = useState('');
+  const [editItemCat, setEditItemCat] = useState('');
+  const [savingItemId, setSavingItemId] = useState<string | null>(null);
+  const [confirmDeleteItemId, setConfirmDeleteItemId] = useState<string | null>(null);
+  const [deletingItemId, setDeletingItemId] = useState<string | null>(null);
 
   const muted = isDark ? 'text-pink-200/60' : 'text-slate-500';
   const cardStyle = isDark
     ? 'bg-white/6 border-pink-200/12 text-pink-50'
     : 'bg-white/85 border-rose-100 text-slate-800 shadow-sm';
+  const inputStyle = isDark
+    ? 'bg-black/25 border-pink-200/15 text-pink-50 placeholder:text-pink-200/40'
+    : 'bg-white border-rose-200 text-slate-800';
+  const selectStyle = isDark
+    ? 'bg-[#2A1523] border-pink-200/15 text-pink-50'
+    : 'bg-white border-rose-200 text-slate-700';
 
   const loadBucket = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await apiFetch<{ items: BucketItem[] }>('/api/bucket');
+      const res = await apiFetch<BucketListResponse>('/api/bucket');
+      setCategories(res.categories);
       setItems(res.items);
+      setNewCat((prev) => {
+        if (prev && res.categories.some((c) => c.name === prev)) return prev;
+        return res.categories[0]?.name ?? '';
+      });
+      setCategory((prev) => {
+        if (prev === '全部') return prev;
+        return res.categories.some((c) => c.name === prev) ? prev : '全部';
+      });
     } catch (err) {
       const msg = err instanceof Error ? err.message : '加载情侣清单失败';
       setLoadError(msg);
@@ -50,15 +111,27 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
     void loadBucket();
   }, [loadBucket]);
 
-  const completedCount = items.filter((i) => i.done).length;
-  const pct = items.length ? Math.round((completedCount / items.length) * 100) : 0;
+  const categoryCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of items) {
+      map.set(item.category, (map.get(item.category) ?? 0) + 1);
+    }
+    return map;
+  }, [items]);
 
   const filtered = useMemo(() => {
     if (category === '全部') return items;
     return items.filter((item) => item.category === category);
   }, [items, category]);
 
+  const viewCompletedCount = useMemo(
+    () => filtered.filter((i) => i.done).length,
+    [filtered]
+  );
+  const viewPct = filtered.length ? Math.round((viewCompletedCount / filtered.length) * 100) : 0;
+
   const toggleItem = async (item: BucketItem) => {
+    if (editingItemId === item.id) return;
     try {
       const updated = await apiFetch<BucketItem>(`/api/bucket/${item.id}/toggle`, {
         method: 'PATCH'
@@ -83,14 +156,15 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTitle.trim() || submitting) return;
+    const trimmed = newTitle.trim();
+    if (!trimmed || !newCat || submitting) return;
     setSubmitting(true);
     try {
       const created = await apiFetch<BucketItem>('/api/bucket', {
         method: 'POST',
         body: JSON.stringify({
           category: newCat,
-          title: newTitle.trim()
+          title: trimmed
         })
       });
       setItems((prev) => [created, ...prev]);
@@ -103,14 +177,225 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
     }
   };
 
-  const handleDelete = async (e: React.MouseEvent, id: string) => {
+  const startEditItem = (e: React.MouseEvent, item: BucketItem) => {
     e.stopPropagation();
+    setConfirmDeleteItemId(null);
+    setEditingItemId(item.id);
+    setEditItemTitle(item.title);
+    setEditItemCat(item.category);
+  };
+
+  const cancelEditItem = () => {
+    setEditingItemId(null);
+    setEditItemTitle('');
+    setEditItemCat('');
+  };
+
+  const handleSaveItemEdit = async (e: React.FormEvent, item: BucketItem) => {
+    e.preventDefault();
+    const trimmed = editItemTitle.trim();
+    if (!trimmed || !editItemCat || savingItemId) return;
+    if (trimmed === item.title && editItemCat === item.category) {
+      cancelEditItem();
+      return;
+    }
+
+    setSavingItemId(item.id);
+    try {
+      const updated = await apiFetch<BucketItem>(`/api/bucket/${item.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          title: trimmed,
+          category: editItemCat
+        })
+      });
+      setItems((prev) => prev.map((it) => (it.id === item.id ? updated : it)));
+      cancelEditItem();
+      showToast('已更新清单条目');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '更新条目失败');
+    } finally {
+      setSavingItemId(null);
+    }
+  };
+
+  const handleConfirmDeleteItem = async (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    if (deletingItemId) return;
+    setDeletingItemId(id);
     try {
       await apiFetch(`/api/bucket/${id}`, { method: 'DELETE' });
       setItems((prev) => prev.filter((item) => item.id !== id));
+      setConfirmDeleteItemId(null);
+      if (editingItemId === id) {
+        cancelEditItem();
+      }
       showToast('已从清单移除');
     } catch (err) {
       showToast(err instanceof Error ? err.message : '删除失败');
+    } finally {
+      setDeletingItemId(null);
+    }
+  };
+
+  const handleCreateCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = newCatName.trim();
+    if (!name || creatingCat) return;
+    setCreatingCat(true);
+    try {
+      const res = await apiFetch<CategoryMutationResponse>('/api/bucket/categories', {
+        method: 'POST',
+        body: JSON.stringify({ name })
+      });
+      setCategories(res.categories);
+      setNewCatName('');
+      if (!newCat || !res.categories.some((c) => c.name === newCat)) {
+        setNewCat(res.category?.name ?? res.categories[0]?.name ?? '');
+      }
+      showToast(`已新建主体「${name}」`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '新建主体失败');
+    } finally {
+      setCreatingCat(false);
+    }
+  };
+
+  const startEditCategory = (cat: BucketCategoryItem) => {
+    setDeletingCatId(null);
+    setEditingCatId(cat.id);
+    setEditCatName(cat.name);
+  };
+
+  const cancelEditCategory = () => {
+    setEditingCatId(null);
+    setEditCatName('');
+  };
+
+  const handleSaveCategory = async (e: React.FormEvent, cat: BucketCategoryItem) => {
+    e.preventDefault();
+    const nextName = editCatName.trim();
+    if (!nextName || savingCatId) return;
+    if (nextName === cat.name) {
+      cancelEditCategory();
+      return;
+    }
+
+    setSavingCatId(cat.id);
+    try {
+      const res = await apiFetch<CategoryMutationResponse>(`/api/bucket/categories/${cat.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ name: nextName })
+      });
+      const oldName = res.oldName ?? cat.name;
+      const resolvedNewName = res.newName ?? nextName;
+
+      setCategories(res.categories);
+      setItems((prev) =>
+        prev.map((item) =>
+          item.category === oldName ? { ...item, category: resolvedNewName } : item
+        )
+      );
+      if (category === oldName) setCategory(resolvedNewName);
+      if (newCat === oldName) setNewCat(resolvedNewName);
+      if (editItemCat === oldName) setEditItemCat(resolvedNewName);
+
+      cancelEditCategory();
+      showToast(`已重命名主体为「${resolvedNewName}」`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '重命名主体失败');
+    } finally {
+      setSavingCatId(null);
+    }
+  };
+
+  const handleMoveCategory = async (index: number, direction: -1 | 1) => {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= categories.length || reorderingCatId) return;
+
+    const current = categories[index];
+    const nextList = [...categories];
+    const [moved] = nextList.splice(index, 1);
+    nextList.splice(targetIndex, 0, moved);
+
+    setReorderingCatId(current.id);
+    try {
+      const res = await apiFetch<{ categories: BucketCategoryItem[] }>(
+        '/api/bucket/categories/reorder',
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ ids: nextList.map((c) => c.id) })
+        }
+      );
+      setCategories(res.categories);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '调整顺序失败');
+    } finally {
+      setReorderingCatId(null);
+    }
+  };
+
+  const startDeleteCategory = (cat: BucketCategoryItem) => {
+    setEditingCatId(null);
+    setDeletingCatId(cat.id);
+    const firstOther = categories.find((c) => c.id !== cat.id);
+    setMoveTargetCatId(firstOther?.id ?? '');
+  };
+
+  const handleDeleteCategory = async (
+    cat: BucketCategoryItem,
+    mode?: 'move' | 'delete_items'
+  ) => {
+    if (busyDeleteCatId) return;
+    setBusyDeleteCatId(cat.id);
+    try {
+      const payload =
+        mode === 'move'
+          ? { mode: 'move', targetCategoryId: moveTargetCatId }
+          : mode === 'delete_items'
+            ? { mode: 'delete_items' }
+            : {};
+
+      const res = await apiFetch<CategoryDeleteResponse>(`/api/bucket/categories/${cat.id}`, {
+        method: 'DELETE',
+        body: JSON.stringify(payload)
+      });
+
+      setCategories(res.categories);
+      if (res.mode === 'move' && res.movedTo) {
+        setItems((prev) =>
+          prev.map((item) =>
+            item.category === res.deletedName ? { ...item, category: res.movedTo! } : item
+          )
+        );
+        if (editItemCat === res.deletedName) {
+          setEditItemCat(res.movedTo);
+        }
+        showToast(`已删除「${res.deletedName}」，条目已迁移至「${res.movedTo}」`);
+      } else if (res.mode === 'delete_items') {
+        const deletedIds = new Set(
+          items.filter((item) => item.category === res.deletedName).map((item) => item.id)
+        );
+        setItems((prev) => prev.filter((item) => item.category !== res.deletedName));
+        if (editingItemId && deletedIds.has(editingItemId)) {
+          cancelEditItem();
+        }
+        showToast(`已删除主体「${res.deletedName}」及其子条目`);
+      } else {
+        showToast(`已删除主体「${res.deletedName}」`);
+      }
+
+      if (category === res.deletedName) {
+        setCategory('全部');
+      }
+      if (newCat === res.deletedName || !res.categories.some((c) => c.name === newCat)) {
+        setNewCat(res.categories[0]?.name ?? '');
+      }
+      setDeletingCatId(null);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '删除主体失败');
+    } finally {
+      setBusyDeleteCatId(null);
     }
   };
 
@@ -118,9 +403,11 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
     <div className="space-y-4">
       <div className={`rounded-[22px] border p-4 ${cardStyle}`}>
         <div className="flex items-center justify-between text-xs mb-2">
-          <span className="font-semibold">共同完成进度</span>
+          <span className="font-semibold">
+            {category === '全部' ? '共同完成进度' : `${category} · 完成进度`}
+          </span>
           <span className="font-bold text-rose-500 tabular-nums">
-            已完成 {completedCount} / {items.length} ({pct}%)
+            已完成 {viewCompletedCount} / {filtered.length} ({viewPct}%)
           </span>
         </div>
         <div
@@ -129,64 +416,369 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
           }`}
         >
           <div
-            style={{ width: `${pct}%` }}
+            style={{ width: `${viewPct}%` }}
             className="h-full rounded-full bg-gradient-to-r from-rose-500 to-pink-400 transition-all duration-500"
           />
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-1.5">
-        {FILTER_CATEGORIES.map((cat) => (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-1.5">
           <button
-            key={cat}
             type="button"
-            onClick={() => setCategory(cat)}
+            onClick={() => setCategory('全部')}
             className={`px-3 py-1 rounded-full text-xs font-medium transition-all ${
-              category === cat
+              category === '全部'
                 ? 'bg-rose-500 text-white shadow-sm'
                 : isDark
                   ? 'bg-white/8 text-pink-200/75'
                   : 'bg-white/80 text-slate-600 border border-rose-100'
             }`}
           >
-            {cat}
+            全部{items.length > 0 ? ` (${items.length})` : ''}
           </button>
-        ))}
+          {categories.map((cat) => {
+            const count = categoryCounts.get(cat.name) ?? 0;
+            const active = category === cat.name;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => {
+                  setCategory(cat.name);
+                  setNewCat(cat.name);
+                }}
+                className={`px-3 py-1 rounded-full text-xs font-medium transition-all ${
+                  active
+                    ? 'bg-rose-500 text-white shadow-sm'
+                    : isDark
+                      ? 'bg-white/8 text-pink-200/75'
+                      : 'bg-white/80 text-slate-600 border border-rose-100'
+                }`}
+              >
+                {cat.name}
+                {count > 0 ? ` (${count})` : ''}
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            setManagingCats((v) => !v);
+            setEditingCatId(null);
+            setDeletingCatId(null);
+          }}
+          className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-medium border transition-colors shrink-0 ${
+            managingCats
+              ? 'bg-rose-500 text-white border-rose-500 shadow-sm'
+              : isDark
+                ? 'border-pink-200/20 text-pink-200 hover:bg-white/10'
+                : 'border-rose-200 bg-white/80 text-rose-600 hover:bg-rose-50'
+          }`}
+        >
+          {managingCats ? (
+            <>
+              <Check className="w-3.5 h-3.5" />
+              <span>完成管理</span>
+            </>
+          ) : (
+            <>
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>管理主体</span>
+            </>
+          )}
+        </button>
       </div>
 
-      <form onSubmit={handleAdd} className="flex flex-wrap sm:flex-nowrap gap-2">
-        <select
-          value={newCat}
-          onChange={(e) => setNewCat(e.target.value as BucketCategory)}
-          className={`text-xs px-3 py-2 rounded-full border outline-none ${
-            isDark
-              ? 'bg-[#2A1523] border-pink-200/15 text-pink-50'
-              : 'bg-white border-rose-200 text-slate-700'
-          }`}
+      {managingCats && (
+        <div className={`rounded-[22px] border p-4 space-y-3 animate-fade-in ${cardStyle}`}>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-semibold">清单主体管理</h3>
+              <p className={`text-[11px] mt-0.5 ${muted}`}>
+                自由新建、重命名、调整顺序或删除清单主体
+              </p>
+            </div>
+            <span className={`text-[11px] tabular-nums ${muted}`}>
+              {categories.length} / 30
+            </span>
+          </div>
+
+          <form onSubmit={handleCreateCategory} className="flex gap-2">
+            <input
+              value={newCatName}
+              onChange={(e) => setNewCatName(e.target.value)}
+              placeholder="输入新主体名称（如：一起看的电影）…"
+              maxLength={24}
+              className={`flex-1 min-w-0 text-xs px-3.5 py-2 rounded-full border outline-none ${inputStyle}`}
+            />
+            <button
+              type="submit"
+              disabled={creatingCat || !newCatName.trim()}
+              className="inline-flex items-center gap-1 px-3.5 py-2 rounded-full bg-rose-500 text-white text-xs font-semibold active:scale-95 transition-transform disabled:opacity-60 shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>新增主体</span>
+            </button>
+          </form>
+
+          {categories.length === 0 ? (
+            <div className={`text-xs py-3 text-center ${muted}`}>
+              当前还没有清单主体，在上方输入框添加一个吧 ✨
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {categories.map((cat, idx) => {
+                const count = categoryCounts.get(cat.name) ?? 0;
+                const isEditingThis = editingCatId === cat.id;
+                const isDeletingThis = deletingCatId === cat.id;
+                const otherCats = categories.filter((c) => c.id !== cat.id);
+
+                return (
+                  <div
+                    key={cat.id}
+                    className={`rounded-2xl border px-3 py-2.5 space-y-2 ${
+                      isDark
+                        ? 'bg-black/20 border-pink-200/12'
+                        : 'bg-rose-50/45 border-rose-100'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                        <div className="flex flex-col shrink-0">
+                          <button
+                            type="button"
+                            disabled={idx === 0 || reorderingCatId !== null}
+                            onClick={() => void handleMoveCategory(idx, -1)}
+                            className={`p-0.5 rounded hover:text-rose-500 disabled:opacity-25 transition ${muted}`}
+                            title="上移"
+                          >
+                            <ChevronUp className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === categories.length - 1 || reorderingCatId !== null}
+                            onClick={() => void handleMoveCategory(idx, 1)}
+                            className={`p-0.5 rounded hover:text-rose-500 disabled:opacity-25 transition ${muted}`}
+                            title="下移"
+                          >
+                            <ChevronDown className="w-3 h-3" />
+                          </button>
+                        </div>
+
+                        {isEditingThis ? (
+                          <form
+                            onSubmit={(e) => void handleSaveCategory(e, cat)}
+                            className="flex items-center gap-1.5 flex-1 min-w-0"
+                          >
+                            <input
+                              value={editCatName}
+                              onChange={(e) => setEditCatName(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  cancelEditCategory();
+                                }
+                              }}
+                              maxLength={24}
+                              autoFocus
+                              className={`flex-1 min-w-0 text-xs px-2.5 py-1 rounded-full border outline-none ${inputStyle}`}
+                            />
+                            <button
+                              type="submit"
+                              disabled={savingCatId === cat.id || !editCatName.trim()}
+                              className="px-2.5 py-1 rounded-full bg-rose-500 text-white text-[11px] font-medium disabled:opacity-60 shrink-0"
+                            >
+                              {savingCatId === cat.id ? '保存中' : '保存'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={cancelEditCategory}
+                              className={`px-2 py-1 rounded-full text-[11px] shrink-0 ${
+                                isDark ? 'bg-white/10 text-pink-100' : 'bg-white text-slate-600 border border-rose-200'
+                              }`}
+                            >
+                              取消
+                            </button>
+                          </form>
+                        ) : (
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-xs font-medium truncate">{cat.name}</span>
+                            <span
+                              className={`text-[10px] px-2 py-0.5 rounded-full shrink-0 ${
+                                isDark ? 'bg-white/10 text-pink-200/80' : 'bg-white text-rose-500 border border-rose-100'
+                              }`}
+                            >
+                              {count} 项
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      {!isEditingThis && (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => startEditCategory(cat)}
+                            className={`p-1.5 rounded-full hover:text-rose-500 transition ${muted}`}
+                            title="重命名主体"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              isDeletingThis ? setDeletingCatId(null) : startDeleteCategory(cat)
+                            }
+                            className={`p-1.5 rounded-full hover:text-rose-500 transition ${
+                              isDeletingThis ? 'text-rose-500' : muted
+                            }`}
+                            title="删除主体"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {isDeletingThis && (
+                      <div
+                        className={`rounded-xl border p-2.5 text-xs space-y-2 ${
+                          isDark
+                            ? 'bg-rose-500/10 border-rose-400/25'
+                            : 'bg-white border-rose-200'
+                        }`}
+                      >
+                        {count === 0 ? (
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span>确认删除空主体「{cat.name}」？</span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={busyDeleteCatId === cat.id}
+                                onClick={() => void handleDeleteCategory(cat)}
+                                className="px-2.5 py-1 rounded-full bg-rose-500 text-white text-[11px] font-medium disabled:opacity-60"
+                              >
+                                {busyDeleteCatId === cat.id ? '删除中…' : '确认删除'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeletingCatId(null)}
+                                className={`px-2.5 py-1 rounded-full text-[11px] ${
+                                  isDark ? 'bg-white/10 text-pink-100' : 'bg-rose-50 text-slate-600'
+                                }`}
+                              >
+                                取消
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            <div className="font-medium text-rose-500">
+                              该主体下有 {count} 个子条目：
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              {otherCats.length > 0 && (
+                                <>
+                                  <select
+                                    value={moveTargetCatId}
+                                    onChange={(e) => setMoveTargetCatId(e.target.value)}
+                                    className={`text-[11px] px-2.5 py-1 rounded-full border outline-none ${selectStyle}`}
+                                  >
+                                    {otherCats.map((other) => (
+                                      <option key={other.id} value={other.id}>
+                                        迁移到：{other.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <button
+                                    type="button"
+                                    disabled={busyDeleteCatId === cat.id || !moveTargetCatId}
+                                    onClick={() => void handleDeleteCategory(cat, 'move')}
+                                    className="px-2.5 py-1 rounded-full bg-rose-500 text-white text-[11px] font-medium disabled:opacity-60"
+                                  >
+                                    迁移并删除
+                                  </button>
+                                </>
+                              )}
+                              <button
+                                type="button"
+                                disabled={busyDeleteCatId === cat.id}
+                                onClick={() => void handleDeleteCategory(cat, 'delete_items')}
+                                className={`px-2.5 py-1 rounded-full text-[11px] font-medium border disabled:opacity-60 ${
+                                  isDark
+                                    ? 'border-rose-400/40 text-rose-300 hover:bg-rose-500/20'
+                                    : 'border-rose-300 text-rose-600 hover:bg-rose-50'
+                                }`}
+                              >
+                                连同条目删除
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeletingCatId(null)}
+                                className={`px-2.5 py-1 rounded-full text-[11px] ${
+                                  isDark ? 'bg-white/10 text-pink-100' : 'bg-slate-100 text-slate-600'
+                                }`}
+                              >
+                                取消
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {categories.length === 0 ? (
+        <div
+          className={`rounded-[20px] border px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs ${cardStyle}`}
         >
-          <option value="100件小事">100件小事</option>
-          <option value="探店打卡">探店打卡</option>
-          <option value="旅行愿望">旅行愿望</option>
-        </select>
-        <input
-          value={newTitle}
-          onChange={(e) => setNewTitle(e.target.value)}
-          placeholder="写下一个想一起做的事…"
-          maxLength={120}
-          className={`flex-1 min-w-[160px] text-xs px-3.5 py-2 rounded-full border outline-none ${
-            isDark
-              ? 'bg-black/25 border-pink-200/15 text-pink-50 placeholder:text-pink-200/40'
-              : 'bg-white border-rose-200 text-slate-800'
-          }`}
-        />
-        <button
-          type="submit"
-          disabled={submitting || !newTitle.trim()}
-          className="px-4 py-2 rounded-full bg-rose-500 text-white text-xs font-semibold active:scale-95 transition-transform disabled:opacity-60"
-        >
-          添加
-        </button>
-      </form>
+          <span className={muted}>当前还没有清单主体，请先创建一个主体再添加愿望条目</span>
+          <button
+            type="button"
+            onClick={() => setManagingCats(true)}
+            className="px-3.5 py-1.5 rounded-full bg-rose-500 text-white text-xs font-semibold active:scale-95 transition-transform"
+          >
+            先去新建一个清单主体
+          </button>
+        </div>
+      ) : (
+        <form onSubmit={handleAdd} className="flex flex-wrap sm:flex-nowrap gap-2">
+          <select
+            value={newCat}
+            onChange={(e) => setNewCat(e.target.value)}
+            className={`text-xs px-3 py-2 rounded-full border outline-none ${selectStyle}`}
+          >
+            {categories.map((cat) => (
+              <option key={cat.id} value={cat.name}>
+                {cat.name}
+              </option>
+            ))}
+          </select>
+          <input
+            value={newTitle}
+            onChange={(e) => setNewTitle(e.target.value)}
+            placeholder="写下一个想一起做的事…"
+            maxLength={120}
+            className={`flex-1 min-w-[160px] text-xs px-3.5 py-2 rounded-full border outline-none ${inputStyle}`}
+          />
+          <button
+            type="submit"
+            disabled={submitting || !newTitle.trim() || !newCat}
+            className="px-4 py-2 rounded-full bg-rose-500 text-white text-xs font-semibold active:scale-95 transition-transform disabled:opacity-60"
+          >
+            添加
+          </button>
+        </form>
+      )}
 
       {loading ? (
         <BucketSkeleton isDark={isDark} />
@@ -198,63 +790,174 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
         </div>
       ) : (
         <div className="space-y-2">
-          {filtered.map((item) => (
-            <div
-              key={item.id}
-              onClick={() => void toggleItem(item)}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  void toggleItem(item);
-                }
-              }}
-              className={`w-full rounded-[18px] border px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-all active:scale-[0.99] cursor-pointer group ${cardStyle}`}
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="relative flex items-center justify-center shrink-0">
-                  {rippleId === item.id && (
-                    <span className="absolute inset-0 rounded-full bg-rose-400/50 animate-pink-ripple pointer-events-none" />
-                  )}
-                  {item.done ? (
-                    <CheckCircle2 className="w-5 h-5 text-rose-500 fill-rose-500/15 relative z-10" />
-                  ) : (
-                    <Circle className="w-5 h-5 text-rose-300 relative z-10" />
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <div
-                    className={`text-xs font-medium truncate ${
-                      item.done ? 'line-through opacity-55' : ''
-                    }`}
-                  >
-                    {item.title}
-                  </div>
-                  <div className={`text-[10px] mt-0.5 ${muted}`}>
-                    {item.category}
-                    {item.doneDate && ` · 打卡于 ${item.doneDate}`}
-                  </div>
-                </div>
-              </div>
+          {filtered.map((item) => {
+            const isEditing = editingItemId === item.id;
+            const isConfirmingDelete = confirmDeleteItemId === item.id;
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                {item.done && (
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/12 text-rose-500 font-medium">
-                    已达成
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={(e) => void handleDelete(e, item.id)}
-                  className={`p-1 rounded-full opacity-45 hover:opacity-100 hover:text-rose-500 transition ${muted}`}
-                  title="删除清单项"
+            if (isEditing) {
+              const unchanged =
+                editItemTitle.trim() === item.title && editItemCat === item.category;
+
+              return (
+                <form
+                  key={item.id}
+                  onSubmit={(e) => void handleSaveItemEdit(e, item)}
+                  onClick={(e) => e.stopPropagation()}
+                  className={`w-full rounded-[18px] border px-3.5 py-3 space-y-2.5 animate-fade-in ${cardStyle}`}
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                  <div className="flex flex-wrap sm:flex-nowrap gap-2">
+                    <select
+                      value={editItemCat}
+                      onChange={(e) => setEditItemCat(e.target.value)}
+                      className={`text-xs px-3 py-1.5 rounded-full border outline-none ${selectStyle}`}
+                    >
+                      {categories.map((cat) => (
+                        <option key={cat.id} value={cat.name}>
+                          {cat.name}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      value={editItemTitle}
+                      onChange={(e) => setEditItemTitle(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          e.preventDefault();
+                          cancelEditItem();
+                        }
+                      }}
+                      placeholder="输入条目内容…"
+                      maxLength={120}
+                      autoFocus
+                      className={`flex-1 min-w-[160px] text-xs px-3 py-1.5 rounded-full border outline-none ${inputStyle}`}
+                    />
+                  </div>
+                  <div className="flex items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={cancelEditItem}
+                      className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-medium ${
+                        isDark
+                          ? 'bg-white/10 text-pink-100 hover:bg-white/15'
+                          : 'bg-rose-50 text-slate-600 hover:bg-rose-100'
+                      }`}
+                    >
+                      <X className="w-3 h-3" />
+                      <span>取消</span>
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingItemId === item.id || !editItemTitle.trim() || unchanged}
+                      className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-rose-500 text-white text-[11px] font-semibold disabled:opacity-55"
+                    >
+                      <Check className="w-3 h-3" />
+                      <span>{savingItemId === item.id ? '保存中…' : '保存'}</span>
+                    </button>
+                  </div>
+                </form>
+              );
+            }
+
+            return (
+              <div
+                key={item.id}
+                onClick={() => void toggleItem(item)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    void toggleItem(item);
+                  }
+                }}
+                className={`w-full rounded-[18px] border px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-all active:scale-[0.99] cursor-pointer group ${cardStyle}`}
+              >
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div className="relative flex items-center justify-center shrink-0">
+                    {rippleId === item.id && (
+                      <span className="absolute inset-0 rounded-full bg-rose-400/50 animate-pink-ripple pointer-events-none" />
+                    )}
+                    {item.done ? (
+                      <CheckCircle2 className="w-5 h-5 text-rose-500 fill-rose-500/15 relative z-10" />
+                    ) : (
+                      <Circle className="w-5 h-5 text-rose-300 relative z-10" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div
+                      className={`text-xs font-medium break-words ${
+                        item.done ? 'line-through opacity-55' : ''
+                      }`}
+                    >
+                      {item.title}
+                    </div>
+                    <div className={`text-[10px] mt-0.5 ${muted}`}>
+                      {item.category}
+                      {item.doneDate && ` · 打卡于 ${item.doneDate}`}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {item.done && !isConfirmingDelete && (
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/12 text-rose-500 font-medium">
+                      已达成
+                    </span>
+                  )}
+
+                  {isConfirmingDelete ? (
+                    <div
+                      className="flex items-center gap-1"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        disabled={deletingItemId === item.id}
+                        onClick={(e) => void handleConfirmDeleteItem(e, item.id)}
+                        className="px-2.5 py-1 rounded-full bg-rose-500 text-white text-[11px] font-medium disabled:opacity-60"
+                      >
+                        {deletingItemId === item.id ? '删除中' : '确认删除'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setConfirmDeleteItemId(null);
+                        }}
+                        className={`px-2 py-1 rounded-full text-[11px] ${
+                          isDark ? 'bg-white/10 text-pink-100' : 'bg-rose-50 text-slate-600'
+                        }`}
+                      >
+                        取消
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={(e) => startEditItem(e, item)}
+                        className={`p-1 rounded-full opacity-55 hover:opacity-100 hover:text-rose-500 transition ${muted}`}
+                        title="编辑清单项"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setConfirmDeleteItemId(item.id);
+                        }}
+                        className={`p-1 rounded-full opacity-45 hover:opacity-100 hover:text-rose-500 transition ${muted}`}
+                        title="删除清单项"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

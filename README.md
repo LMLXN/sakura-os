@@ -1,6 +1,6 @@
 # SakuraOS · 双人专属私密情侣空间
 
-基于 **Cloudflare Workers (Static Assets) + Hono + D1 + R2 + Zero Trust Access** 构建的完全私密、仅限双人访问、长期零运维成本的全栈情侣空间。采用低饱和度**樱花粉 × 毛玻璃**视觉，支持浅色（樱花浅色）与深色（暗夜莓果）双主题，兼顾安卓 PWA 全屏原生体验与桌面端 macOS 毛玻璃工作台。
+基于 **Cloudflare Workers (Static Assets) + Hono + D1 + R2** 构建的完全私密、仅限双人访问、长期零运维成本的全栈情侣空间。采用低饱和度**樱花粉 × 毛玻璃**视觉，支持浅色（樱花浅色）与深色（暗夜莓果）双主题，兼顾安卓 PWA 全屏原生体验与桌面端 macOS 毛玻璃工作台。
 
 ---
 
@@ -17,7 +17,7 @@
   - **私密相册与视频墙**：全部 / 精选集 / 视频筛选、照片 WebP 压缩与短视频第 0.5s 自动截帧、全屏毛玻璃 Lightbox、R2 原生 HTTP 206 Range 视频流畅拖动、收藏、删除（同步清理 R2）与无损原件下载。
   - **恋爱时间轴**：浮动磨砂月份胶囊分组、玫瑰粉竖线串联重要里程碑。
   - **情侣清单**：100 件小事 / 探店打卡 / 旅行愿望，进度条统计与勾选粉色涟漪扩散动效。
-  - **系统设置**：展示 Cloudflare Access 身份与 30 天免登剩余时长、PWA 安全状态、PushPlus / 企业微信双通道与分事件推送开关及一键测试推送。
+  - **系统设置**：展示当前登录身份与会话剩余有效期、PWA 安全状态、退出/切换身份入口、PushPlus / 企业微信与原生通知通道开关及一键测试推送。
 
 ---
 
@@ -30,13 +30,9 @@ npm install
 npm run db:migrate:local
 ```
 
-### 2. 配置本地免鉴权 Mock（仅限 `localhost` / `127.0.0.1`）
+### 2. 身份识别机制（邮箱或用户名直登）
 
-项目根目录已提供 `.dev.vars`（已加入 `.gitignore`，严禁提交至仓库）：
-
-```ini
-DEV_MOCK_USER="A"
-```
+首次访问站点时，输入 `wrangler.jsonc` 中配置的 `USER_A_EMAIL` / `USER_A_NAME` 或 `USER_B_EMAIL` / `USER_B_NAME`（不区分大小写）即可完成身份识别，服务端通过 HMAC-SHA256 签发 `sakura_session` HttpOnly Cookie（永久有效，滑动续期，主动退出前保持登录），无需配置 Cloudflare Zero Trust Access。
 
 ### 3. 启动本地全栈服务
 
@@ -74,7 +70,7 @@ npx wrangler r2 bucket create sakura-os-media
    - `R2_ACCOUNT_ID`（Cloudflare Dashboard 右侧栏 Account ID）
    - `SITE_URL`（如 `https://home.yourdomain.com`）
 
-4. 在 `wrangler.jsonc` 中为 Worker 绑定自定义域名路由（保持 `"workers_dev": false` 防止绕过 Access）：
+4. 在 `wrangler.jsonc` 中为 Worker 绑定自定义域名路由（建议保持 `"workers_dev": false` 仅通过专属域名访问）：
 
 ```jsonc
 "routes": [
@@ -116,17 +112,14 @@ npm run db:migrate:remote
 
 ---
 
-### 第 3 步：配置 Cloudflare Zero Trust Access（双人白名单）
+### 第 3 步：配置双人身份白名单（邮箱 / 用户名）
 
-1. 打开 **Cloudflare Zero Trust → Access → Applications → Add an application → Self-hosted**。
-2. **Application domain**：填写 `home.yourdomain.com`（Path 留空以保护全站）。
-3. **Session Duration**：设为 **`1 month`**（安卓 PWA 30 天免重复验证）。
-4. **Access Policy**：
-   - Action：`Allow`
-   - Include → **Emails**：仅填入两人的邮箱（必须与 `wrangler.jsonc` 中 `USER_A_EMAIL` / `USER_B_EMAIL` 完全一致）。
-5. 创建完成后，复制：
-   - **Team Domain**（如 `https://your-team.cloudflareaccess.com`）→ 填入 `wrangler.jsonc` 的 `CF_ACCESS_TEAM_DOMAIN`
-   - **Application Audience (AUD) Tag** → 填入 `wrangler.jsonc` 的 `CF_ACCESS_AUD`
+直接在 `wrangler.jsonc` 的 `vars` 中维护两人的身份信息（前端登录框支持直接输入其中任一邮箱或用户名）：
+
+- `USER_A_EMAIL` / `USER_A_NAME`
+- `USER_B_EMAIL` / `USER_B_NAME`
+
+> 如需使用独立随机签名密钥签发会话 Cookie，可额外执行 `npx wrangler secret put SESSION_SECRET`（未配置时默认基于环境参数派生签名密钥）。
 
 ---
 
@@ -162,11 +155,11 @@ npm run deploy
 
 | 检查项 | 预期行为 | 校验位置 |
 | :--- | :--- | :--- |
-| **禁止默认 workers.dev** | `workers_dev: false`，无法绕过自定义域 Access | `wrangler.jsonc` |
+| **禁止默认 workers.dev** | `workers_dev: false`，仅通过自定义域名访问 | `wrangler.jsonc` |
 | **API 优先进入 Worker** | `assets.run_worker_first: ["/api/*"]` | `wrangler.jsonc` |
-| **双人邮箱白名单** | 非白名单邮箱即使拿到有效 Access Token 也返回 `403` | `src/worker/middleware/auth.ts` |
-| **本地 Mock 隔离** | 生产未注入 `DEV_MOCK_USER` 且校验非 `localhost`，Mock 分支永不触发 | `src/worker/middleware/auth.ts` |
+| **双人邮箱/用户名识别** | 仅白名单邮箱或用户名可登录签发 `sakura_session`；未登录访问 `/api/*` 返回 `401` | `src/worker/routes/auth.ts` / `src/worker/middleware/auth.ts` |
+| **本地 R2 回退隔离** | `isDevMock` 仅在请求来自 `localhost` / `127.0.0.1` 时启用，生产始终走 R2 预签名 | `src/worker/middleware/auth.ts` / `src/worker/services/r2Sign.ts` |
 | **R2 私有与直传** | Bucket 不公开；列表返回 2 小时短期签名 GET URL；上传不经过 Worker | `src/worker/services/r2Sign.ts` |
 | **PWA SW 放行规则** | `navigateFallbackDenylist: [/^\/api\//, /^\/cdn-cgi\//]` 且 `/api/*`、`/cdn-cgi/*` 为 `NetworkOnly` | `vite.config.ts` / `dist/sw.js` |
-| **Access 30 天过期自恢复** | `apiFetch` 检测到 `401`、`opaqueredirect` 或 HTML 登录页响应时，提示并 `window.location.reload()` | `src/client/lib/api.ts` |
+| **登录态失效自恢复** | `apiFetch` 检测到 `401` / `AUTH_REQUIRED` 时自动切回邮箱/用户名识别界面 | `src/client/lib/api.ts` / `src/client/App.tsx` |
 | **安卓 PWA 安装** | Chrome/Edge 打开站点后可「添加到主屏幕」，以 `standalone` 全屏运行 | `public/manifest.webmanifest` |

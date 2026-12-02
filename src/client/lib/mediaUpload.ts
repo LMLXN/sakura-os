@@ -1,4 +1,4 @@
-import { apiFetch, getStoredDevUser } from './api';
+import { apiFetch } from './api';
 import type { GalleryItem, R2UsageSummary } from '../types';
 
 interface PresignResponse {
@@ -158,11 +158,6 @@ function putBinaryToUrl(
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', url, true);
     xhr.setRequestHeader('Content-Type', contentType);
-    // 仅当本地 dev 回退路由时附带 X-Dev-User
-    if (url.startsWith('/api/')) {
-      const devUser = getStoredDevUser();
-      if (devUser) xhr.setRequestHeader('X-Dev-User', devUser);
-    }
 
     if (onProgress) {
       xhr.upload.onprogress = (ev) => {

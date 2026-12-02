@@ -35,8 +35,6 @@
     "USER_A_NAME": "苇苇",
     "USER_B_EMAIL": "2570099643@qq.com",
     "USER_B_NAME": "LM",
-    "CF_ACCESS_TEAM_DOMAIN": "https://rapid-firefly-5639.cloudflareaccess.com",
-    "CF_ACCESS_AUD": "5b5d4933836185d85e8a1f1069361d10f93ec8dbcf3a22d532db8e018e8777e9",
     "R2_ACCOUNT_ID": "efac920dacee19d619ca472826163c0b",
     "R2_BUCKET_NAME": "sakura-os-media",
     "R2_LIMIT_GB": "10",

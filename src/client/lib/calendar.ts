@@ -116,7 +116,7 @@ export function formatRelativeTime(timestampMs: number, nowMs = Date.now()): str
 }
 
 export function formatSessionRemaining(expSec?: number): string {
-  if (!expSec) return '30 天免登有效';
+  if (!expSec) return '永久有效';
   const diffSec = Math.max(0, expSec - Math.floor(Date.now() / 1000));
   if (diffSec <= 0) return '即将过期，请重新验证';
   const days = Math.floor(diffSec / 86400);

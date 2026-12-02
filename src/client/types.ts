@@ -142,7 +142,12 @@ export interface TimelineItem {
   createdAt: number;
 }
 
-export type BucketCategory = '100件小事' | '探店打卡' | '旅行愿望';
+export type BucketCategory = string;
+
+export interface BucketCategoryItem {
+  id: string;
+  name: string;
+}
 
 export interface BucketItem {
   id: string;

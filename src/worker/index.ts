@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { AppEnv } from './types';
 import { authMiddleware } from './middleware/auth';
+import { authRoutes } from './routes/auth';
 import { bootstrapRoutes } from './routes/bootstrap';
 import { widgetRoutes } from './routes/widgets';
 import { momentsRoutes } from './routes/moments';
@@ -11,7 +12,10 @@ import { settingsRoutes } from './routes/settings';
 
 const app = new Hono<AppEnv>();
 
-// 所有 /api/* 路由强制经过 Cloudflare Access JWT 鉴权（或本地 Dev Mock）
+// 身份识别登录 / 登出 / 会话检查路由（无需前置登录态）
+app.route('/api/auth', authRoutes);
+
+// 其余 /api/* 路由强制校验签名后的身份会话 Cookie
 app.use('/api/*', authMiddleware);
 
 app.route('/api/bootstrap', bootstrapRoutes);
