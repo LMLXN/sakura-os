@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, UserId } from '../types';
+import { setMoodPresets } from '../services/settingsStore';
 import { sendWechatPush } from '../services/wechatPush';
 
 interface WhisperRow {
@@ -42,6 +43,19 @@ function mapWhisper(row: WhisperRow) {
 const moodSchema = z.object({
   emoji: z.string().trim().min(1).max(16),
   label: z.string().trim().min(1).max(20)
+});
+
+const moodPresetsSchema = z.object({
+  presets: z
+    .array(
+      z.object({
+        id: z.string().trim().min(1).max(40).optional(),
+        emoji: z.string().trim().min(1, '表情不能为空').max(16),
+        label: z.string().trim().min(1, '心情文字不能为空').max(12, '心情文字最多12字')
+      })
+    )
+    .min(1, '至少保留 1 个候选心情')
+    .max(16, '最多保留 16 个候选心情')
 });
 
 const createWhisperSchema = z.object({
@@ -96,6 +110,24 @@ widgetRoutes.put('/mood', async (c) => {
     label,
     updatedAt: now
   });
+});
+
+// PUT /api/mood/presets - 保存自定义心情候选列表
+widgetRoutes.put('/mood/presets', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = moodPresetsSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: parsed.error.issues[0]?.message || '候选心情格式不正确' }, 400);
+  }
+
+  const items = parsed.data.presets.map((item) => ({
+    id: item.id || `mood-${crypto.randomUUID().slice(0, 8)}`,
+    emoji: item.emoji,
+    label: item.label
+  }));
+
+  const saved = await setMoodPresets(c.env.DB, items);
+  return c.json({ presets: saved });
 });
 
 // GET /api/whispers - 获取往期「想对你说」

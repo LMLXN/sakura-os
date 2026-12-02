@@ -1,6 +1,7 @@
 import type {
   AnniversaryConfig,
   BucketCategoryItem,
+  MoodPresetItem,
   PushConfig,
   UserAvatarEntry,
   UserAvatarsConfig,
@@ -119,6 +120,74 @@ export async function setBucketCategories(
   categories: BucketCategoryItem[]
 ): Promise<void> {
   await setSettingJson(db, BUCKET_CATEGORIES_KEY, categories);
+}
+
+export const MOOD_PRESETS_KEY = 'mood_presets';
+
+export const DEFAULT_MOOD_PRESETS: MoodPresetItem[] = [
+  { id: 'mood-moyu', emoji: '🐟', label: '摸鱼中' },
+  { id: 'mood-hotpot', emoji: '🍲', label: '想吃火锅' },
+  { id: 'mood-cuddle', emoji: '🧸', label: '求贴贴' },
+  { id: 'mood-energy', emoji: '✨', label: '元气满满' },
+  { id: 'mood-miss', emoji: '💭', label: '想你啦' },
+  { id: 'mood-music', emoji: '🎧', label: '在听歌' },
+  { id: 'mood-sleep', emoji: '🌙', label: '准备睡了' }
+];
+
+function normalizeMoodPresets(raw: unknown): MoodPresetItem[] {
+  if (!Array.isArray(raw)) return [];
+  const seenIds = new Set<string>();
+  const result: MoodPresetItem[] = [];
+
+  for (let idx = 0; idx < raw.length; idx++) {
+    const entry = raw[idx];
+    if (!entry || typeof entry !== 'object') continue;
+    const item = entry as { id?: unknown; emoji?: unknown; label?: unknown };
+    const emoji = typeof item.emoji === 'string' ? item.emoji.trim().slice(0, 16) : '';
+    const label = typeof item.label === 'string' ? item.label.trim().slice(0, 12) : '';
+    if (!emoji || !label) continue;
+
+    let id = typeof item.id === 'string' ? item.id.trim().slice(0, 40) : '';
+    if (!id || seenIds.has(id)) {
+      id = `mood-${idx + 1}`;
+      while (seenIds.has(id)) {
+        id = `${id}-${result.length + 1}`;
+      }
+    }
+    seenIds.add(id);
+    result.push({ id, emoji, label });
+    if (result.length >= 16) break;
+  }
+
+  return result;
+}
+
+export async function getMoodPresets(db: D1Database): Promise<MoodPresetItem[]> {
+  const row = await db
+    .prepare('SELECT value FROM app_settings WHERE key = ?')
+    .bind(MOOD_PRESETS_KEY)
+    .first<{ value: string }>();
+
+  if (!row?.value) {
+    return DEFAULT_MOOD_PRESETS.map((item) => ({ ...item }));
+  }
+
+  try {
+    const parsed = JSON.parse(row.value) as unknown;
+    const normalized = normalizeMoodPresets(parsed);
+    return normalized.length > 0 ? normalized : DEFAULT_MOOD_PRESETS.map((item) => ({ ...item }));
+  } catch {
+    return DEFAULT_MOOD_PRESETS.map((item) => ({ ...item }));
+  }
+}
+
+export async function setMoodPresets(
+  db: D1Database,
+  presets: MoodPresetItem[]
+): Promise<MoodPresetItem[]> {
+  const normalized = normalizeMoodPresets(presets);
+  await setSettingJson(db, MOOD_PRESETS_KEY, normalized);
+  return normalized;
 }
 
 export const USER_AVATARS_KEY = 'user_avatars';

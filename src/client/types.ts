@@ -25,6 +25,12 @@ export interface MoodEntry {
   updatedAt: number;
 }
 
+export interface MoodPresetItem {
+  id: string;
+  emoji: string;
+  label: string;
+}
+
 export interface WhisperItem {
   id: string;
   author: UserId;
@@ -77,6 +83,7 @@ export interface BootstrapPayload {
   r2BucketName: string;
   anniversary: AnniversaryConfig;
   moods: Record<UserId, MoodEntry>;
+  moodPresets: MoodPresetItem[];
   whispers: WhisperItem[];
   whispersTotal: number;
   foods: FoodItem[];

@@ -79,7 +79,11 @@ export function LoveClockWidget({
         className={`${isDesktopLayout ? 'col-span-4' : 'col-span-1'} ${glassCard} backdrop-blur-xl border rounded-[22px] p-4 flex flex-col justify-between cursor-pointer active:scale-[0.98] transition-all relative overflow-hidden group`}
       >
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-semibold tracking-wide text-rose-500 flex items-center gap-1">
+          <span
+            className={`${
+              isDesktopLayout ? 'text-xs' : 'text-[11px]'
+            } font-semibold tracking-wide text-rose-500 flex items-center gap-1`}
+          >
             <Heart className="w-3.5 h-3.5 fill-rose-500 text-rose-500" />
             恋爱时钟
           </span>
@@ -88,62 +92,78 @@ export function LoveClockWidget({
           />
         </div>
 
-        {/* 核心实时计时区：统一两位数补零 + 垂直滚动里程表（不满一年自动隐藏 XX年） */}
-        <div className="my-2 space-y-1.5">
+        {/* 核心实时计时区：放大字号、居中均衡排版，数字与中文单位保持统一字号 */}
+        <div
+          className={`my-auto py-2.5 flex flex-col items-center justify-center ${
+            isDesktopLayout ? 'gap-3' : 'gap-2'
+          }`}
+        >
           <div
-            className={`font-bold tracking-tight tabular-nums leading-none flex flex-wrap items-center gap-y-0.5 ${
-              isDesktopLayout ? 'text-[17px]' : 'text-[14px]'
+            className={`font-bold tracking-normal tabular-nums leading-none flex flex-wrap items-center justify-center ${
+              isDesktopLayout
+                ? `${stats.years >= 1 ? 'text-[22px]' : 'text-[26px]'} gap-x-1.5`
+                : `${stats.years >= 1 ? 'text-[15px]' : 'text-[18px]'} gap-x-0.5`
             } ${strongText}`}
           >
             {stats.years >= 1 && (
               <span className="inline-flex items-center">
                 <RollingTwoDigit value={stats.years} />
-                <span className="text-[11px] font-medium text-rose-500 mx-[1px] leading-none">
-                  年
-                </span>
+                <span className="font-bold text-rose-500 leading-none ml-0.5">年</span>
               </span>
             )}
             <span className="inline-flex items-center">
               <RollingTwoDigit value={stats.months} />
-              <span className="text-[11px] font-medium text-rose-500 mx-[1px] leading-none">
-                月
-              </span>
+              <span className="font-bold text-rose-500 leading-none ml-0.5">月</span>
             </span>
             <span className="inline-flex items-center">
               <RollingTwoDigit value={stats.days} />
-              <span className="text-[11px] font-medium text-rose-500 ml-[1px] leading-none">
-                日
-              </span>
+              <span className="font-bold text-rose-500 leading-none ml-0.5">日</span>
             </span>
           </div>
 
           <div
-            className={`inline-flex items-center tabular-nums font-semibold leading-none rounded-xl px-2 py-1 border ${
+            className={`w-full flex items-center justify-center tabular-nums font-bold leading-none rounded-2xl border ${
               isDark
                 ? 'bg-rose-500/15 border-rose-400/20 text-pink-100'
                 : 'bg-rose-50/90 border-rose-200/70 text-rose-600'
-            } ${isDesktopLayout ? 'text-[13px]' : 'text-[11px]'}`}
+            } ${isDesktopLayout ? 'py-2 px-3 text-[18px] gap-x-1' : 'py-1.5 px-2 text-[13px] gap-x-0.5'}`}
           >
-            <RollingTwoDigit value={stats.hours} />
-            <span className="text-[10px] opacity-75 mx-[1px] leading-none">时</span>
-            <RollingTwoDigit value={stats.minutes} />
-            <span className="text-[10px] opacity-75 mx-[1px] leading-none">分</span>
-            <RollingTwoDigit value={stats.seconds} className="text-rose-500 dark:text-rose-300" />
-            <span className="text-[10px] opacity-75 ml-[1px] leading-none">秒</span>
+            <span className="inline-flex items-center">
+              <RollingTwoDigit value={stats.hours} />
+              <span className="font-semibold opacity-80 leading-none ml-0.5">时</span>
+            </span>
+            <span className="inline-flex items-center">
+              <RollingTwoDigit value={stats.minutes} />
+              <span className="font-semibold opacity-80 leading-none ml-0.5">分</span>
+            </span>
+            <span className="inline-flex items-center">
+              <RollingTwoDigit value={stats.seconds} className="text-rose-500 dark:text-rose-300" />
+              <span className="font-semibold opacity-80 leading-none ml-0.5">秒</span>
+            </span>
           </div>
         </div>
 
         {/* 底部纪念日倒计时 + 玫瑰粉环形进度条 */}
-        <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-rose-200/25">
+        <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-rose-200/25">
           <div className="min-w-0">
-            <p className={`text-[10px] truncate ${mutedText}`}>距{anniversary.nextTitle}</p>
-            <p className={`text-[11px] font-semibold tabular-nums ${strongText}`}>
+            <p className={`${isDesktopLayout ? 'text-xs' : 'text-[10px]'} truncate ${mutedText}`}>
+              距{anniversary.nextTitle}
+            </p>
+            <p
+              className={`${
+                isDesktopLayout ? 'text-sm' : 'text-xs'
+              } font-semibold tabular-nums ${strongText}`}
+            >
               还有 <span className="text-rose-500">{stats.daysLeft}</span> 天
             </p>
           </div>
 
-          <div className="relative w-11 h-11 shrink-0 flex items-center justify-center">
-            <svg className="w-11 h-11 -rotate-90" viewBox="0 0 64 64">
+          <div
+            className={`relative shrink-0 flex items-center justify-center ${
+              isDesktopLayout ? 'w-12 h-12' : 'w-11 h-11'
+            }`}
+          >
+            <svg className="w-full h-full -rotate-90" viewBox="0 0 64 64">
               <circle
                 cx="32"
                 cy="32"
@@ -171,7 +191,7 @@ export function LoveClockWidget({
                 </linearGradient>
               </defs>
             </svg>
-            <span className="absolute text-[9px] font-semibold tabular-nums text-rose-500">
+            <span className="absolute text-[10px] font-semibold tabular-nums text-rose-500">
               {Math.round(stats.progress * 100)}%
             </span>
           </div>
@@ -217,33 +237,33 @@ export function LoveClockWidget({
               <div className={`text-[10px] mb-1 ${mutedText}`}>
                 当前实时滚动效果（{stats.years >= 1 ? '已满1年 · 显示年' : '不满1年 · 自动隐藏年'}）
               </div>
-              <div className="text-sm font-bold text-rose-500 tabular-nums tracking-tight leading-none inline-flex items-center justify-center flex-wrap gap-y-1">
+              <div className="text-base font-bold text-rose-500 tabular-nums tracking-tight leading-none inline-flex items-center justify-center flex-wrap gap-y-1">
                 {stats.years >= 1 && (
                   <span className="inline-flex items-center">
                     <RollingTwoDigit value={stats.years} />
-                    <span className="text-[11px] font-medium mx-[1px] leading-none">年</span>
+                    <span className="font-semibold ml-0.5 leading-none">年</span>
                   </span>
                 )}
-                <span className="inline-flex items-center">
+                <span className="inline-flex items-center ml-0.5">
                   <RollingTwoDigit value={stats.months} />
-                  <span className="text-[11px] font-medium mx-[1px] leading-none">月</span>
+                  <span className="font-semibold ml-0.5 leading-none">月</span>
                 </span>
-                <span className="inline-flex items-center">
+                <span className="inline-flex items-center ml-0.5">
                   <RollingTwoDigit value={stats.days} />
-                  <span className="text-[11px] font-medium mx-[1px] leading-none">日</span>
+                  <span className="font-semibold ml-0.5 leading-none">日</span>
                 </span>
-                <span className="w-1" />
+                <span className="w-1.5" />
                 <span className="inline-flex items-center">
                   <RollingTwoDigit value={stats.hours} />
-                  <span className="text-[11px] font-medium mx-[1px] leading-none">时</span>
+                  <span className="font-semibold ml-0.5 leading-none">时</span>
                 </span>
-                <span className="inline-flex items-center">
+                <span className="inline-flex items-center ml-0.5">
                   <RollingTwoDigit value={stats.minutes} />
-                  <span className="text-[11px] font-medium mx-[1px] leading-none">分</span>
+                  <span className="font-semibold ml-0.5 leading-none">分</span>
                 </span>
-                <span className="inline-flex items-center">
+                <span className="inline-flex items-center ml-0.5">
                   <RollingTwoDigit value={stats.seconds} />
-                  <span className="text-[11px] font-medium ml-[1px] leading-none">秒</span>
+                  <span className="font-semibold ml-0.5 leading-none">秒</span>
                 </span>
               </div>
             </div>

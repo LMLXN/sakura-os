@@ -32,6 +32,12 @@ export interface BucketCategoryItem {
   name: string;
 }
 
+export interface MoodPresetItem {
+  id: string;
+  emoji: string;
+  label: string;
+}
+
 export type PushChannel = 'pushplus' | 'wecom';
 
 export type PushEventType = 'whisper' | 'mood' | 'journal' | 'gallery' | 'bucket';

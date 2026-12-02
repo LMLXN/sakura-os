@@ -3,6 +3,7 @@ import { type AppEnv, type UserId, buildUserProfile } from '../types';
 import {
   buildAvatarUrl,
   getAnniversaryConfig,
+  getMoodPresets,
   getPushConfig,
   getR2UsageSummary,
   getUserAvatarsConfig
@@ -55,6 +56,7 @@ bootstrapRoutes.get('/', async (c) => {
 
   const [
     anniversary,
+    moodPresets,
     pushConfig,
     r2Usage,
     avatarsConfig,
@@ -65,6 +67,7 @@ bootstrapRoutes.get('/', async (c) => {
     momentsCountRow
   ] = await Promise.all([
     getAnniversaryConfig(db),
+    getMoodPresets(db),
     getPushConfig(db),
     getR2UsageSummary(db, c.env.R2_LIMIT_GB),
     getUserAvatarsConfig(db),
@@ -140,6 +143,7 @@ bootstrapRoutes.get('/', async (c) => {
     r2BucketName: c.env.R2_BUCKET_NAME || 'sakura-os-media',
     anniversary,
     moods,
+    moodPresets,
     whispers,
     whispersTotal: Number(whispersCountRow?.count ?? whispers.length),
     foods,

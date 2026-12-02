@@ -28,6 +28,7 @@ import type {
   AppId,
   BootstrapPayload,
   FoodItem,
+  MoodPresetItem,
   PushConfig,
   R2UsageSummary,
   UserId,
@@ -48,6 +49,7 @@ import { DesktopSkeleton } from './components/Skeletons';
 import { IdentityGate } from './components/IdentityGate';
 import { SakuraSplash } from './components/SakuraSplash';
 import { LiquidSakuraBackground } from './components/LiquidSakuraBackground';
+import { CoupleSloganTicker } from './components/CoupleSloganTicker';
 import { UserAvatar } from './components/UserAvatar';
 import { resetUserAvatar, uploadUserAvatar } from './lib/mediaUpload';
 
@@ -326,6 +328,20 @@ export default function App() {
       showToast(`已更新心情：${label} ${emoji}`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : '更新心情失败');
+    }
+  };
+
+  const handleSaveMoodPresets = async (presets: MoodPresetItem[]) => {
+    try {
+      const res = await apiFetch<{ presets: MoodPresetItem[] }>('/api/mood/presets', {
+        method: 'PUT',
+        body: JSON.stringify({ presets })
+      });
+      setData((prev) => (prev ? { ...prev, moodPresets: res.presets } : prev));
+      showToast('已更新心情候选列表 ✨');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '保存心情候选失败');
+      throw err;
     }
   };
 
@@ -641,10 +657,12 @@ export default function App() {
           currentUser={data.user.id}
           users={data.users}
           moods={data.moods}
+          moodPresets={data.moodPresets}
           nowMs={nowDate.getTime()}
           isDark={isDark}
           isDesktopLayout={desktopLayout}
           onUpdateMood={handleUpdateMood}
+          onSaveMoodPresets={handleSaveMoodPresets}
           onHint={showToast}
         />
         <WhisperWidget
@@ -809,16 +827,13 @@ export default function App() {
         /* ================================================================== */
         <main className="relative z-10 max-w-[520px] mx-auto min-h-screen flex flex-col px-4 pt-4 pb-28">
           <header className="flex items-center justify-between mb-4 px-1">
-            <div>
+            <div className="min-w-0 flex-1 mr-2">
               <h1 className={`text-xl font-bold tracking-tight ${strongText}`}>
                 你好，{data.user.name}
               </h1>
-              <p className={`text-[11px] flex items-center gap-1 mt-0.5 ${mutedText}`}>
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                SakuraOS · 双人私密空间已验证
-              </p>
+              <CoupleSloganTicker isDark={isDark} className="mt-0.5 max-w-[235px]" />
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setIsDark((v) => !v)}
@@ -946,17 +961,21 @@ export default function App() {
                 : 'bg-white/65 border-white/85 text-slate-700 shadow-sm'
             }`}
           >
-            <div className="flex items-center gap-4">
-              <span className="font-bold tracking-tight text-rose-500 flex items-center gap-1.5">
+            <div className="flex items-center gap-3 min-w-0 flex-1 mr-3">
+              <span className="font-bold tracking-tight text-rose-500 flex items-center gap-1.5 shrink-0">
                 <Heart className="w-3.5 h-3.5 fill-rose-500" />
                 SakuraOS
               </span>
-              <span className="font-medium">{activeApp ? activeAppMeta?.label : '我们的专属桌面'}</span>
-              <span className={`hidden lg:inline ${mutedText}`}>
+              {activeApp ? (
+                <span className="font-medium shrink-0">{activeAppMeta?.label}</span>
+              ) : (
+                <CoupleSloganTicker isDark={isDark} className="max-w-[360px]" />
+              )}
+              <span className={`hidden xl:inline shrink-0 ${mutedText}`}>
                 Cloudflare Workers · D1 · R2
               </span>
             </div>
-            <div className="flex items-center gap-3.5">
+            <div className="flex items-center gap-3.5 shrink-0">
               <span className="flex items-center gap-1 text-emerald-500 font-medium">
                 <ShieldCheck className="w-3.5 h-3.5" />
                 双人白名单已验证
