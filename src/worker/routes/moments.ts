@@ -129,7 +129,7 @@ momentsRoutes.get('/', async (c) => {
     const mediaRes = await c.env.DB.prepare(
       `SELECT id, media_type, title, thumb_key, thumb_size_bytes, original_key, original_size_bytes, mime_type
        FROM media
-       WHERE id IN (${mediaPlaceholders})`
+       WHERE id IN (${mediaPlaceholders}) AND visibility = 'shared'`
     )
       .bind(...allMediaIds)
       .all<MediaRow>();
@@ -204,7 +204,7 @@ momentsRoutes.post('/', async (c) => {
     const mediaRes = await c.env.DB.prepare(
       `SELECT id, media_type, title, thumb_key, thumb_size_bytes, original_key, original_size_bytes, mime_type
        FROM media
-       WHERE id IN (${placeholders})`
+       WHERE id IN (${placeholders}) AND visibility = 'shared'`
     )
       .bind(...mediaIds)
       .all<MediaRow>();

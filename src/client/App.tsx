@@ -589,6 +589,7 @@ export default function App() {
       case 'gallery':
         return (
           <GalleryApp
+            currentUser={data.user.id}
             users={data.users}
             isDark={isDark}
             onR2Update={handleR2Update}

@@ -1,5 +1,5 @@
 import { apiFetch } from './api';
-import type { GalleryItem, R2UsageSummary } from '../types';
+import type { GalleryItem, MediaVisibility, R2UsageSummary } from '../types';
 
 interface PresignResponse {
   mediaId: string;
@@ -186,6 +186,7 @@ export async function uploadMediaToR2(
     title?: string;
     location?: string;
     showInGallery?: boolean;
+    visibility?: MediaVisibility;
     notifyPush?: boolean;
     onProgress?: (percent: number) => void;
   } = {}
@@ -262,6 +263,7 @@ export async function uploadMediaToR2(
       mimeType,
       durationSec,
       showInGallery: options.showInGallery ?? true,
+      visibility: options.visibility ?? 'shared',
       notifyPush: options.notifyPush ?? false
     })
   });
@@ -273,6 +275,7 @@ export function uploadPhotoToR2(
     title?: string;
     location?: string;
     showInGallery?: boolean;
+    visibility?: MediaVisibility;
     notifyPush?: boolean;
     onProgress?: (percent: number) => void;
   } = {}

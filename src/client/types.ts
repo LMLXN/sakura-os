@@ -1,5 +1,7 @@
 export type UserId = 'A' | 'B';
 
+export type MediaVisibility = 'shared' | 'private';
+
 export interface UserProfile {
   id: UserId;
   name: string;
@@ -127,6 +129,7 @@ export interface GalleryItem {
   durationSec: number | null;
   favorite: boolean;
   showInGallery: boolean;
+  visibility: MediaVisibility;
   createdAt: number;
 }
 

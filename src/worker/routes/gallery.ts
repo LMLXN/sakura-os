@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppEnv, UserId } from '../types';
+import type { AppEnv, MediaVisibility, UserId } from '../types';
 import { hasR2S3Credentials, signR2GetUrl, signR2PutUrl } from '../services/r2Sign';
 import { sendWechatPush } from '../services/wechatPush';
 import { getR2UsageSummary } from '../services/settingsStore';
@@ -20,6 +20,7 @@ interface MediaRow {
   duration_sec: number | null;
   favorite: number;
   show_in_gallery: number;
+  visibility: MediaVisibility;
   created_at: number;
 }
 
@@ -51,7 +52,12 @@ const confirmSchema = z.object({
   mimeType: z.string().trim().min(1).max(120),
   durationSec: z.number().int().min(0).nullable().optional(),
   showInGallery: z.boolean().default(true),
+  visibility: z.enum(['shared', 'private']).default('shared'),
   notifyPush: z.boolean().default(false)
+});
+
+const updateVisibilitySchema = z.object({
+  visibility: z.enum(['shared', 'private'])
 });
 
 function isSafeR2Key(key: string): boolean {
@@ -94,15 +100,18 @@ async function formatGalleryRow(env: AppEnv['Bindings'], row: MediaRow, isDevMoc
     durationSec: row.duration_sec,
     favorite: row.favorite === 1,
     showInGallery: row.show_in_gallery === 1,
+    visibility: row.visibility,
     createdAt: row.created_at
   };
 }
 
 export const galleryRoutes = new Hono<AppEnv>();
 
-// GET /api/gallery?tab=all|favorites|videos&limit=30&offset=0 - 分页拉取相册并返回短期签名 URL
+// GET /api/gallery?scope=shared|private&tab=all|favorites|videos&limit=30&offset=0 - 分页拉取相册并返回短期签名 URL
 galleryRoutes.get('/', async (c) => {
+  const user = c.get('user');
   const isDevMock = c.get('isDevMock');
+  const scope = c.req.query('scope') || 'shared';
   const tab = c.req.query('tab') || 'all';
   const limitParam = Number(c.req.query('limit') || 30);
   const offsetParam = Number(c.req.query('offset') || 0);
@@ -110,6 +119,18 @@ galleryRoutes.get('/', async (c) => {
   const offset = Number.isFinite(offsetParam) ? Math.max(0, Math.floor(offsetParam)) : 0;
 
   let whereClause = 'WHERE show_in_gallery = 1';
+  const params: Array<string | number> = [];
+
+  if (scope === 'private') {
+    whereClause += " AND visibility = 'private' AND author = ?";
+    params.push(user.id);
+  } else if (scope === 'all') {
+    whereClause += " AND (visibility = 'shared' OR author = ?)";
+    params.push(user.id);
+  } else {
+    whereClause += " AND visibility = 'shared'";
+  }
+
   if (tab === 'favorites') {
     whereClause += ' AND favorite = 1';
   } else if (tab === 'videos') {
@@ -120,15 +141,17 @@ galleryRoutes.get('/', async (c) => {
     c.env.DB.prepare(
       `SELECT id, author, media_type, title, location, taken_date,
               thumb_key, thumb_size_bytes, original_key, original_size_bytes,
-              mime_type, duration_sec, favorite, show_in_gallery, created_at
+              mime_type, duration_sec, favorite, show_in_gallery, visibility, created_at
        FROM media
        ${whereClause}
        ORDER BY created_at DESC
        LIMIT ? OFFSET ?`
     )
-      .bind(limit, offset)
+      .bind(...params, limit, offset)
       .all<MediaRow>(),
-    c.env.DB.prepare(`SELECT COUNT(*) AS count FROM media ${whereClause}`).first<{ count: number }>()
+    c.env.DB.prepare(`SELECT COUNT(*) AS count FROM media ${whereClause}`)
+      .bind(...params)
+      .first<{ count: number }>()
   ]);
 
   const items = await Promise.all(
@@ -197,8 +220,8 @@ galleryRoutes.post('/confirm', async (c) => {
     `INSERT INTO media (
       id, author, media_type, title, location, taken_date,
       thumb_key, thumb_size_bytes, original_key, original_size_bytes,
-      mime_type, duration_sec, favorite, show_in_gallery, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+      mime_type, duration_sec, favorite, show_in_gallery, visibility, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`
   )
     .bind(
       data.id,
@@ -214,6 +237,7 @@ galleryRoutes.post('/confirm', async (c) => {
       data.mimeType,
       data.durationSec ?? null,
       data.showInGallery ? 1 : 0,
+      data.visibility,
       now
     )
     .run();
@@ -233,6 +257,7 @@ galleryRoutes.post('/confirm', async (c) => {
     duration_sec: data.durationSec ?? null,
     favorite: 0,
     show_in_gallery: data.showInGallery ? 1 : 0,
+    visibility: data.visibility,
     created_at: now
   };
 
@@ -241,7 +266,7 @@ galleryRoutes.post('/confirm', async (c) => {
     getR2UsageSummary(c.env.DB, c.env.R2_LIMIT_GB)
   ]);
 
-  if (data.notifyPush) {
+  if (data.notifyPush && data.visibility === 'shared') {
     c.executionCtx.waitUntil(
       sendWechatPush(c.env, {
         eventType: 'gallery',
@@ -256,12 +281,15 @@ galleryRoutes.post('/confirm', async (c) => {
 
 // PATCH /api/gallery/:id/favorite - 切换精选集收藏状态
 galleryRoutes.patch('/:id/favorite', async (c) => {
+  const user = c.get('user');
   const id = c.req.param('id');
-  const existing = await c.env.DB.prepare('SELECT id, favorite FROM media WHERE id = ?')
+  const existing = await c.env.DB.prepare(
+    'SELECT id, author, visibility, favorite FROM media WHERE id = ?'
+  )
     .bind(id)
-    .first<{ id: string; favorite: number }>();
+    .first<{ id: string; author: UserId; visibility: MediaVisibility; favorite: number }>();
 
-  if (!existing) {
+  if (!existing || (existing.visibility === 'private' && existing.author !== user.id)) {
     return c.json({ error: '未找到该媒体项' }, 404);
   }
 
@@ -273,16 +301,53 @@ galleryRoutes.patch('/:id/favorite', async (c) => {
   return c.json({ id, favorite: nextFavorite === 1 });
 });
 
-// DELETE /api/gallery/:id - 删除媒体（同步清理 R2 对象与 D1 记录并返回最新 R2 空间统计）
-galleryRoutes.delete('/:id', async (c) => {
+// PATCH /api/gallery/:id/visibility - 切换媒体可见分区（仅上传者本人）
+galleryRoutes.patch('/:id/visibility', async (c) => {
+  const user = c.get('user');
   const id = c.req.param('id');
+  const body = await c.req.json().catch(() => null);
+  const parsed = updateVisibilitySchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: '可见分区参数不合法' }, 400);
+  }
+
   const existing = await c.env.DB.prepare(
-    'SELECT id, thumb_key, original_key FROM media WHERE id = ?'
+    'SELECT id, author, visibility FROM media WHERE id = ?'
   )
     .bind(id)
-    .first<{ id: string; thumb_key: string | null; original_key: string }>();
+    .first<{ id: string; author: UserId; visibility: MediaVisibility }>();
 
-  if (!existing) {
+  if (!existing || (existing.visibility === 'private' && existing.author !== user.id)) {
+    return c.json({ error: '未找到该媒体项' }, 404);
+  }
+  if (existing.author !== user.id) {
+    return c.json({ error: '仅上传者本人可修改可见分区' }, 403);
+  }
+
+  await c.env.DB.prepare('UPDATE media SET visibility = ? WHERE id = ?')
+    .bind(parsed.data.visibility, id)
+    .run();
+
+  return c.json({ id, visibility: parsed.data.visibility });
+});
+
+// DELETE /api/gallery/:id - 删除媒体（同步清理 R2 对象与 D1 记录并返回最新 R2 空间统计）
+galleryRoutes.delete('/:id', async (c) => {
+  const user = c.get('user');
+  const id = c.req.param('id');
+  const existing = await c.env.DB.prepare(
+    'SELECT id, author, visibility, thumb_key, original_key FROM media WHERE id = ?'
+  )
+    .bind(id)
+    .first<{
+      id: string;
+      author: UserId;
+      visibility: MediaVisibility;
+      thumb_key: string | null;
+      original_key: string;
+    }>();
+
+  if (!existing || (existing.visibility === 'private' && existing.author !== user.id)) {
     return c.json({ error: '未找到该媒体项' }, 404);
   }
 

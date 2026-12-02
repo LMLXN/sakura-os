@@ -1,5 +1,7 @@
 export type UserId = 'A' | 'B';
 
+export type MediaVisibility = 'shared' | 'private';
+
 export interface AuthUser {
   id: UserId;
   name: string;
