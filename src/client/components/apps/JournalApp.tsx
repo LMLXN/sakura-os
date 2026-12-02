@@ -45,10 +45,8 @@ export function JournalApp({
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
-  const cardStyle = isDark
-    ? 'bg-white/6 border-pink-200/12 text-pink-50'
-    : 'bg-white/85 border-rose-100/90 text-slate-800 shadow-sm';
-  const muted = isDark ? 'text-pink-200/60' : 'text-slate-500';
+  const cardStyle = isDark ? 'journal-card-dark' : 'journal-card-light';
+  const muted = isDark ? 'text-pink-200/65' : 'text-[#7D5C6B]';
 
   const loadMoments = async () => {
     setLoading(true);
@@ -387,29 +385,39 @@ export function JournalApp({
               <p className="text-[13.5px] leading-relaxed whitespace-pre-wrap">{m.content}</p>
 
               {m.media.length > 0 && (
-                <div className={`grid gap-2 ${m.media.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
+                <div className={`grid gap-2.5 ${m.media.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
                   {m.media.map((p) => (
                     <button
                       key={p.id}
                       type="button"
                       onClick={() => setLightboxUrl(p.originalUrl)}
-                      className={`rounded-2xl overflow-hidden text-left ${
-                        m.media.length === 1 ? 'aspect-[16/10]' : 'aspect-[4/3]'
+                      className={`p-1 rounded-[20px] border overflow-hidden text-left ${
+                        isDark ? 'journal-polaroid-dark' : 'journal-polaroid-light'
                       }`}
                     >
-                      <img
-                        src={p.thumbUrl}
-                        alt={p.title || 'moment'}
-                        loading="lazy"
-                        decoding="async"
-                        className="w-full h-full object-cover hover:scale-[1.02] transition-transform"
-                      />
+                      <div
+                        className={`w-full rounded-[15px] overflow-hidden ${
+                          m.media.length === 1 ? 'aspect-[16/10]' : 'aspect-[4/3]'
+                        }`}
+                      >
+                        <img
+                          src={p.thumbUrl}
+                          alt={p.title || 'moment'}
+                          loading="lazy"
+                          decoding="async"
+                          className="w-full h-full object-cover hover:scale-[1.02] transition-transform"
+                        />
+                      </div>
                     </button>
                   ))}
                 </div>
               )}
 
-              <div className="flex items-center justify-between pt-1">
+              <div
+                className={`flex items-center justify-between pt-2 border-t border-dashed ${
+                  isDark ? 'border-pink-200/15' : 'border-[#EFC3D3]'
+                }`}
+              >
                 <button
                   type="button"
                   onClick={() => void toggleLike(m.id)}
@@ -418,7 +426,7 @@ export function JournalApp({
                       ? 'bg-rose-500/15 text-rose-500'
                       : isDark
                         ? 'bg-white/6 text-pink-200/70'
-                        : 'bg-rose-50 text-slate-600'
+                        : 'bg-[#FFF2EC] text-[#7D5C6B]'
                   }`}
                 >
                   <Heart className={`w-3.5 h-3.5 ${liked ? 'fill-rose-500 text-rose-500' : ''}`} />
@@ -429,7 +437,11 @@ export function JournalApp({
 
               {m.comments.length > 0 && (
                 <div
-                  className={`rounded-2xl p-3 space-y-2 ${isDark ? 'bg-black/20' : 'bg-rose-50/55'}`}
+                  className={`rounded-2xl p-3 space-y-2 border border-dashed ${
+                    isDark
+                      ? 'bg-[#22101B]/65 border-pink-200/15'
+                      : 'bg-[#FFF4EE]/75 border-[#F2C7D6]'
+                  }`}
                 >
                   {m.comments.map((c) => (
                     <div key={c.id} className="text-xs flex items-baseline justify-between gap-2">

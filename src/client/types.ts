@@ -31,6 +31,15 @@ export interface MoodPresetItem {
   label: string;
 }
 
+export interface PolaroidPreviewItem {
+  id: string;
+  author: UserId;
+  title: string;
+  location: string;
+  takenDate: string;
+  thumbUrl: string;
+}
+
 export interface WhisperItem {
   id: string;
   author: UserId;
@@ -90,6 +99,11 @@ export interface BootstrapPayload {
   r2Usage: R2UsageSummary;
   pushConfig: PushConfig;
   momentsCount: number;
+  galleryCount: number;
+  timelineCount: number;
+  bucketTotal: number;
+  bucketDone: number;
+  recentPolaroids: PolaroidPreviewItem[];
 }
 
 export interface MediaAttachment {

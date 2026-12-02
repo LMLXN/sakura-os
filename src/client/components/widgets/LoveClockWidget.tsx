@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Calendar, Edit3, Heart, X } from 'lucide-react';
+import { Calendar, Clock, Edit3, Heart, X } from 'lucide-react';
 import { RollingTwoDigit } from '../RollingClock';
 import { computeCalendarDuration } from '../../lib/calendar';
 import type { AnniversaryConfig } from '../../types';
@@ -23,11 +23,9 @@ export function LoveClockWidget({
   const [draft, setDraft] = useState<AnniversaryConfig>(anniversary);
   const [saving, setSaving] = useState(false);
 
-  const glassCard = isDark
-    ? 'bg-[#2A1523]/72 border-pink-200/15 shadow-[0_12px_36px_-10px_rgba(0,0,0,0.55)] text-pink-50'
-    : 'bg-white/72 border-white/85 shadow-[0_12px_34px_-10px_rgba(244,63,94,0.14)] text-slate-800';
-  const mutedText = isDark ? 'text-pink-200/60' : 'text-slate-500';
-  const strongText = isDark ? 'text-pink-50' : 'text-slate-900';
+  const glassCard = isDark ? 'journal-card-dark' : 'journal-card-light';
+  const mutedText = isDark ? 'text-pink-200/65' : 'text-[#7D5C6B]';
+  const strongText = isDark ? 'text-[#FFF1F6]' : 'text-[#3D2430]';
 
   const activeConfig = editing ? draft : anniversary;
 
@@ -35,6 +33,13 @@ export function LoveClockWidget({
     const duration = computeCalendarDuration(activeConfig.startDateTime, nowDate);
     const today = new Date(nowDate);
     today.setHours(0, 0, 0, 0);
+
+    const startParsed = new Date(activeConfig.startDateTime);
+    const startDay = Number.isNaN(startParsed.getTime())
+      ? today
+      : new Date(startParsed.getFullYear(), startParsed.getMonth(), startParsed.getDate());
+    const totalDays = Math.max(1, Math.floor((today.getTime() - startDay.getTime()) / 86400000) + 1);
+
     const next = new Date(activeConfig.nextDate);
     next.setHours(0, 0, 0, 0);
 
@@ -46,12 +51,13 @@ export function LoveClockWidget({
 
     return {
       ...duration,
+      totalDays,
       daysLeft,
       progress
     };
   }, [activeConfig, nowDate]);
 
-  const circleRadius = 26;
+  const circleRadius = 20;
   const circleCircumference = 2 * Math.PI * circleRadius;
   const strokeDashoffset = circleCircumference * (1 - stats.progress);
 
@@ -76,122 +82,163 @@ export function LoveClockWidget({
     <>
       <div
         onClick={openEditor}
-        className={`${isDesktopLayout ? 'col-span-4' : 'col-span-1'} ${glassCard} backdrop-blur-xl border rounded-[22px] p-4 flex flex-col justify-between cursor-pointer active:scale-[0.98] transition-all relative overflow-hidden group`}
+        className={`${isDesktopLayout ? 'col-span-4' : 'col-span-1'} ${glassCard} backdrop-blur-xl border rounded-2xl p-4 sm:p-5 flex flex-col justify-between cursor-pointer active:scale-[0.98] transition-all relative overflow-visible group`}
       >
-        <div className="flex items-center justify-between">
+        <span className="washi-tape washi-sakura washi-dots !left-6 !translate-x-0 !-rotate-2">
+          MEMORIAL CLOCK
+        </span>
+
+        <div className="flex items-center justify-between gap-2 pt-1">
           <span
-            className={`${
-              isDesktopLayout ? 'text-xs' : 'text-[11px]'
-            } font-semibold tracking-wide text-rose-500 flex items-center gap-1`}
+            className={`font-journal-display ${
+              isDesktopLayout ? 'text-[15px]' : 'text-xs'
+            } font-bold tracking-tight flex items-center gap-1.5 ${strongText}`}
           >
-            <Heart className="w-3.5 h-3.5 fill-rose-500 text-rose-500" />
+            <Heart className="w-4 h-4 fill-[#DE2B54] text-[#DE2B54]" />
             恋爱时钟
           </span>
-          <Edit3
-            className={`w-3.5 h-3.5 opacity-60 group-hover:opacity-100 transition-opacity ${mutedText}`}
-          />
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span
+              className={`stamp-badge px-2 py-0.5 rounded-md font-bold -rotate-1 tabular-nums ${
+                isDesktopLayout ? 'text-[11px]' : 'text-[10px]'
+              } ${
+                isDark
+                  ? 'bg-rose-500/18 text-pink-200 border-rose-400/60'
+                  : 'bg-[#FFF0F4] text-[#DE2B54]'
+              }`}
+            >
+              ♥ 第 {stats.totalDays} 天
+            </span>
+            <Edit3
+              className={`w-3.5 h-3.5 opacity-45 group-hover:opacity-100 transition-opacity ${mutedText} hidden sm:block`}
+            />
+          </div>
         </div>
 
-        {/* 核心实时计时区：放大字号、居中均衡排版，数字与中文单位保持统一字号 */}
+        {/* 中央暖奶杏手账内框：放大字号 + 数字与中文单位严格统一字号 */}
         <div
-          className={`my-auto py-2.5 flex flex-col items-center justify-center ${
-            isDesktopLayout ? 'gap-3' : 'gap-2'
+          className={`my-3 p-3 rounded-xl dashed-border-inner flex flex-col items-center justify-center relative ${
+            isDark ? 'bg-[#22101B]/70' : 'bg-[#FFF9F2]'
           }`}
         >
           <div
-            className={`font-bold tracking-normal tabular-nums leading-none flex flex-wrap items-center justify-center ${
+            className={`font-journal-display font-bold tracking-normal tabular-nums leading-none flex flex-wrap items-center justify-center ${
               isDesktopLayout
-                ? `${stats.years >= 1 ? 'text-[22px]' : 'text-[26px]'} gap-x-1.5`
-                : `${stats.years >= 1 ? 'text-[15px]' : 'text-[18px]'} gap-x-0.5`
+                ? `${stats.years >= 1 ? 'text-[20px]' : 'text-[24px]'} gap-x-1`
+                : `${stats.years >= 1 ? 'text-[14px]' : 'text-[16px]'} gap-x-0.5`
             } ${strongText}`}
           >
             {stats.years >= 1 && (
               <span className="inline-flex items-center">
-                <RollingTwoDigit value={stats.years} />
-                <span className="font-bold text-rose-500 leading-none ml-0.5">年</span>
+                <RollingTwoDigit value={stats.years} className="text-[#DE2B54] dark:text-pink-200" />
+                <span className="font-bold text-[#7A4E5A] dark:text-pink-200/80 leading-none ml-0.5">
+                  年
+                </span>
               </span>
             )}
             <span className="inline-flex items-center">
-              <RollingTwoDigit value={stats.months} />
-              <span className="font-bold text-rose-500 leading-none ml-0.5">月</span>
+              <RollingTwoDigit value={stats.months} className="text-[#DE2B54] dark:text-pink-200" />
+              <span className="font-bold text-[#7A4E5A] dark:text-pink-200/80 leading-none ml-0.5">
+                月
+              </span>
             </span>
             <span className="inline-flex items-center">
-              <RollingTwoDigit value={stats.days} />
-              <span className="font-bold text-rose-500 leading-none ml-0.5">日</span>
+              <RollingTwoDigit value={stats.days} className="text-[#DE2B54] dark:text-pink-200" />
+              <span className="font-bold text-[#7A4E5A] dark:text-pink-200/80 leading-none ml-0.5">
+                日
+              </span>
             </span>
           </div>
 
           <div
-            className={`w-full flex items-center justify-center tabular-nums font-bold leading-none rounded-2xl border ${
+            className={`font-journal-display mt-2.5 w-full flex items-center justify-center tabular-nums font-bold leading-none rounded-full border shadow-inner ${
               isDark
-                ? 'bg-rose-500/15 border-rose-400/20 text-pink-100'
-                : 'bg-rose-50/90 border-rose-200/70 text-rose-600'
-            } ${isDesktopLayout ? 'py-2 px-3 text-[18px] gap-x-1' : 'py-1.5 px-2 text-[13px] gap-x-0.5'}`}
+                ? 'bg-[#3A1B2C] border-pink-300/25 text-pink-100'
+                : 'bg-[#FFE6EE] border-[#F8BDCE] text-[#DE2B54]'
+            } ${isDesktopLayout ? 'py-1.5 px-3 text-[16px] gap-x-1' : 'py-1 px-2 text-[12px] gap-x-0.5'}`}
           >
+            <Clock className="w-3.5 h-3.5 shrink-0 opacity-80 mr-0.5" />
             <span className="inline-flex items-center">
               <RollingTwoDigit value={stats.hours} />
-              <span className="font-semibold opacity-80 leading-none ml-0.5">时</span>
+              <span className="font-semibold opacity-85 leading-none ml-0.5">时</span>
             </span>
             <span className="inline-flex items-center">
               <RollingTwoDigit value={stats.minutes} />
-              <span className="font-semibold opacity-80 leading-none ml-0.5">分</span>
+              <span className="font-semibold opacity-85 leading-none ml-0.5">分</span>
             </span>
             <span className="inline-flex items-center">
-              <RollingTwoDigit value={stats.seconds} className="text-rose-500 dark:text-rose-300" />
-              <span className="font-semibold opacity-80 leading-none ml-0.5">秒</span>
+              <RollingTwoDigit value={stats.seconds} />
+              <span className="font-semibold opacity-85 leading-none ml-0.5">秒</span>
             </span>
           </div>
+
+          <span
+            className={`hidden sm:block absolute -bottom-2.5 right-2 text-[10px] font-journal-display rotate-2 pointer-events-none select-none ${
+              isDark ? 'text-pink-200/45' : 'text-[#C49B76]'
+            }`}
+          >
+            Handmade with love ✎
+          </span>
         </div>
 
-        {/* 底部纪念日倒计时 + 玫瑰粉环形进度条 */}
-        <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-rose-200/25">
+        {/* 底部暖杏倒计时胶囊 + 玫瑰粉环形进度 */}
+        <div
+          className={`flex items-center justify-between gap-2 rounded-xl p-2.5 sm:p-3 border ${
+            isDark
+              ? 'bg-[#361C2C]/75 border-pink-200/15'
+              : 'bg-[#FAF3EC] border-[#EAD3C4]'
+          }`}
+        >
           <div className="min-w-0">
-            <p className={`${isDesktopLayout ? 'text-xs' : 'text-[10px]'} truncate ${mutedText}`}>
-              距{anniversary.nextTitle}
-            </p>
             <p
               className={`${
-                isDesktopLayout ? 'text-sm' : 'text-xs'
-              } font-semibold tabular-nums ${strongText}`}
+                isDesktopLayout ? 'text-xs' : 'text-[10px]'
+              } flex items-center gap-1.5 truncate ${mutedText}`}
             >
-              还有 <span className="text-rose-500">{stats.daysLeft}</span> 天
+              <span className="w-1.5 h-1.5 rounded-full bg-[#DE2B54] shrink-0" />
+              <span className="truncate">距{anniversary.nextTitle}</span>
+            </p>
+            <p
+              className={`font-journal-display ${
+                isDesktopLayout ? 'text-sm' : 'text-xs'
+              } font-bold tabular-nums mt-0.5 ${strongText}`}
+            >
+              还有{' '}
+              <span
+                className={`${
+                  isDesktopLayout ? 'text-lg' : 'text-sm'
+                } font-black text-[#DE2B54] dark:text-pink-300`}
+              >
+                {stats.daysLeft}
+              </span>{' '}
+              天 ♡
             </p>
           </div>
 
-          <div
-            className={`relative shrink-0 flex items-center justify-center ${
-              isDesktopLayout ? 'w-12 h-12' : 'w-11 h-11'
-            }`}
-          >
-            <svg className="w-full h-full -rotate-90" viewBox="0 0 64 64">
+          <div className="relative w-11 h-11 shrink-0 flex items-center justify-center">
+            <svg className="w-11 h-11 -rotate-90" viewBox="0 0 48 48">
               <circle
-                cx="32"
-                cy="32"
+                cx="24"
+                cy="24"
                 r={circleRadius}
                 fill="none"
-                stroke={isDark ? 'rgba(255,255,255,0.08)' : 'rgba(244,63,94,0.12)'}
-                strokeWidth="5"
+                stroke={isDark ? 'rgba(255,255,255,0.1)' : '#FFE0E9'}
+                strokeWidth="4.5"
               />
               <circle
-                cx="32"
-                cy="32"
+                cx="24"
+                cy="24"
                 r={circleRadius}
                 fill="none"
-                stroke="url(#roseRing)"
-                strokeWidth="5"
+                stroke="#DE2B54"
+                strokeWidth="4.5"
                 strokeLinecap="round"
                 strokeDasharray={circleCircumference}
                 strokeDashoffset={strokeDashoffset}
                 className="transition-all duration-700"
               />
-              <defs>
-                <linearGradient id="roseRing" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stopColor="#F43F5E" />
-                  <stop offset="100%" stopColor="#EC4899" />
-                </linearGradient>
-              </defs>
             </svg>
-            <span className="absolute text-[10px] font-semibold tabular-nums text-rose-500">
+            <span className="absolute text-[9px] font-bold tabular-nums text-[#DE2B54] dark:text-pink-200">
               {Math.round(stats.progress * 100)}%
             </span>
           </div>
@@ -206,14 +253,10 @@ export function LoveClockWidget({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-sm rounded-[26px] border p-5 shadow-2xl backdrop-blur-2xl ${
-              isDark
-                ? 'bg-[#261320]/96 border-pink-200/20 text-pink-50'
-                : 'bg-white/96 border-rose-100 text-slate-800'
-            }`}
+            className={`w-full max-w-sm rounded-[28px] border p-5 shadow-2xl backdrop-blur-2xl ${glassCard}`}
           >
             <div className="flex items-center justify-between mb-3.5">
-              <h3 className="text-sm font-bold flex items-center gap-1.5">
+              <h3 className="font-journal-display text-sm font-bold flex items-center gap-1.5">
                 <Calendar className="w-4 h-4 text-rose-500" />
                 自定义恋爱时钟与纪念日
               </h3>
@@ -226,18 +269,16 @@ export function LoveClockWidget({
               </button>
             </div>
 
-            {/* 实时滚动效果预览条 */}
+            {/* 实时滚动效果预览条（统一数字与中文字号） */}
             <div
-              className={`mb-4 p-3 rounded-2xl border text-center ${
-                isDark
-                  ? 'bg-rose-500/12 border-rose-400/20'
-                  : 'bg-gradient-to-r from-rose-50 via-pink-50 to-rose-50 border-rose-200/70'
+              className={`mb-4 p-3 rounded-2xl dashed-border-inner text-center ${
+                isDark ? 'bg-[#22101B]/75' : 'bg-[#FFF9F2]'
               }`}
             >
               <div className={`text-[10px] mb-1 ${mutedText}`}>
                 当前实时滚动效果（{stats.years >= 1 ? '已满1年 · 显示年' : '不满1年 · 自动隐藏年'}）
               </div>
-              <div className="text-base font-bold text-rose-500 tabular-nums tracking-tight leading-none inline-flex items-center justify-center flex-wrap gap-y-1">
+              <div className="font-journal-display text-base font-bold text-[#DE2B54] dark:text-pink-200 tabular-nums tracking-tight leading-none inline-flex items-center justify-center flex-wrap gap-y-1">
                 {stats.years >= 1 && (
                   <span className="inline-flex items-center">
                     <RollingTwoDigit value={stats.years} />
@@ -278,7 +319,9 @@ export function LoveClockWidget({
                   value={draft.startDateTime}
                   onChange={(e) => setDraft((prev) => ({ ...prev, startDateTime: e.target.value }))}
                   className={`w-full px-3 py-2 rounded-xl border outline-none tabular-nums ${
-                    isDark ? 'bg-black/25 border-pink-200/15' : 'bg-rose-50/50 border-rose-200'
+                    isDark
+                      ? 'bg-[#22101B]/75 border-pink-200/18 text-pink-50'
+                      : 'bg-[#FFF5F0] border-[#E9D5C4] text-[#3D2430]'
                   }`}
                 />
               </div>
@@ -291,7 +334,9 @@ export function LoveClockWidget({
                   value={draft.nextTitle}
                   onChange={(e) => setDraft((prev) => ({ ...prev, nextTitle: e.target.value }))}
                   className={`w-full px-3 py-2 rounded-xl border outline-none ${
-                    isDark ? 'bg-black/25 border-pink-200/15' : 'bg-rose-50/50 border-rose-200'
+                    isDark
+                      ? 'bg-[#22101B]/75 border-pink-200/18 text-pink-50'
+                      : 'bg-[#FFF5F0] border-[#E9D5C4] text-[#3D2430]'
                   }`}
                 />
               </div>
@@ -303,14 +348,16 @@ export function LoveClockWidget({
                   value={draft.nextDate}
                   onChange={(e) => setDraft((prev) => ({ ...prev, nextDate: e.target.value }))}
                   className={`w-full px-3 py-2 rounded-xl border outline-none tabular-nums ${
-                    isDark ? 'bg-black/25 border-pink-200/15' : 'bg-rose-50/50 border-rose-200'
+                    isDark
+                      ? 'bg-[#22101B]/75 border-pink-200/18 text-pink-50'
+                      : 'bg-[#FFF5F0] border-[#E9D5C4] text-[#3D2430]'
                   }`}
                 />
               </div>
               <button
                 type="submit"
                 disabled={saving}
-                className="w-full mt-2 py-2.5 rounded-full bg-gradient-to-r from-rose-500 to-pink-500 text-white font-semibold active:scale-95 transition-transform disabled:opacity-60"
+                className="w-full mt-2 py-2.5 rounded-full bg-gradient-to-r from-[#DE2B54] to-[#E11D48] text-white font-semibold active:scale-95 transition-transform disabled:opacity-60 shadow-sm"
               >
                 {saving ? '保存中…' : '保存修改'}
               </button>

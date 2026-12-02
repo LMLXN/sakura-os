@@ -95,10 +95,8 @@ export function GalleryApp({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const muted = isDark ? 'text-pink-200/60' : 'text-slate-500';
-  const cardStyle = isDark
-    ? 'bg-white/6 border-pink-200/12 text-pink-50'
-    : 'bg-white/85 border-rose-100 text-slate-800 shadow-sm';
+  const muted = isDark ? 'text-pink-200/65' : 'text-[#7D5C6B]';
+  const cardStyle = isDark ? 'journal-card-dark' : 'journal-card-light';
 
   const fetchGallery = useCallback(
     async (
@@ -662,60 +660,71 @@ export function GalleryApp({
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            {items.map((item) => (
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5 pt-1.5">
+            {items.map((item, idx) => (
               <div
                 key={item.id}
                 onClick={() => setSelectedItem(item)}
-                className={`group relative aspect-[4/3] rounded-[20px] overflow-hidden cursor-pointer border transition-all hover:scale-[1.02] active:scale-95 ${
-                  isDark ? 'border-pink-200/15 bg-[#2B1524]' : 'border-white shadow-sm bg-rose-50'
+                className={`group relative rounded-[22px] border p-1.5 pb-2.5 flex flex-col cursor-pointer transition-all hover:-translate-y-0.5 active:scale-95 ${
+                  isDark ? 'journal-polaroid-dark' : 'journal-polaroid-light'
                 }`}
               >
-                {item.thumbUrl ? (
-                  <img
-                    src={item.thumbUrl}
-                    alt={item.title}
-                    loading="lazy"
-                    decoding="async"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full bg-gradient-to-br from-rose-400/80 via-pink-500/75 to-fuchsia-600/80 flex flex-col items-center justify-center text-white gap-1.5">
-                    <Film className="w-7 h-7 opacity-90" />
-                    <span className="text-[10px] opacity-85">短视频原件</span>
-                  </div>
-                )}
-
-                <div className="absolute top-2 inset-x-2 flex items-center justify-between gap-1">
-                  {item.mediaType === 'video' ? (
-                    <span className="px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-md text-white text-[10px] font-medium flex items-center gap-1 tabular-nums">
-                      <Play className="w-2.5 h-2.5 fill-white" />
-                      {formatDuration(item.durationSec)}
-                    </span>
+                <span
+                  className={`washi-tape ${
+                    idx % 2 === 0 ? 'washi-sakura' : 'washi-peach'
+                  } !w-10 !h-2.5 !px-0 !-top-1.5`}
+                  aria-hidden="true"
+                />
+                <div className="relative aspect-[4/3] w-full rounded-[16px] overflow-hidden bg-rose-50/60 dark:bg-black/25">
+                  {item.thumbUrl ? (
+                    <img
+                      src={item.thumbUrl}
+                      alt={item.title}
+                      loading="lazy"
+                      decoding="async"
+                      className="w-full h-full object-cover"
+                    />
                   ) : (
-                    <span className="px-2 py-0.5 rounded-full bg-black/35 backdrop-blur-md text-white/95 text-[9px] font-medium">
-                      {item.thumbSizeBytes > 0 ? 'WebP + 原图' : '无损原图'}
-                    </span>
+                    <div className="w-full h-full bg-gradient-to-br from-rose-400/80 via-pink-500/75 to-fuchsia-600/80 flex flex-col items-center justify-center text-white gap-1.5">
+                      <Film className="w-7 h-7 opacity-90" />
+                      <span className="text-[10px] opacity-85">短视频原件</span>
+                    </div>
                   )}
 
-                  <div className="flex items-center gap-1">
-                    {item.visibility === 'private' && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-black/50 backdrop-blur-md text-white text-[9px] font-medium inline-flex items-center gap-0.5">
-                        <Lock className="w-2.5 h-2.5" />
-                        <span>仅自己</span>
+                  <div className="absolute top-2 inset-x-2 flex items-center justify-between gap-1">
+                    {item.mediaType === 'video' ? (
+                      <span className="px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-md text-white text-[10px] font-medium flex items-center gap-1 tabular-nums">
+                        <Play className="w-2.5 h-2.5 fill-white" />
+                        {formatDuration(item.durationSec)}
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full bg-black/35 backdrop-blur-md text-white/95 text-[9px] font-medium">
+                        {item.thumbSizeBytes > 0 ? 'WebP + 原图' : '无损原图'}
                       </span>
                     )}
-                    {item.favorite && (
-                      <span className="w-6 h-6 rounded-full bg-white/85 flex items-center justify-center shadow-sm">
-                        <Heart className="w-3 h-3 fill-rose-500 text-rose-500" />
-                      </span>
-                    )}
+
+                    <div className="flex items-center gap-1">
+                      {item.visibility === 'private' && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-black/50 backdrop-blur-md text-white text-[9px] font-medium inline-flex items-center gap-0.5">
+                          <Lock className="w-2.5 h-2.5" />
+                          <span>仅自己</span>
+                        </span>
+                      )}
+                      {item.favorite && (
+                        <span className="w-6 h-6 rounded-full bg-white/85 flex items-center justify-center shadow-sm">
+                          <Heart className="w-3 h-3 fill-rose-500 text-rose-500" />
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
 
-                <div className="absolute inset-x-0 bottom-0 p-2.5 bg-gradient-to-t from-black/65 via-black/25 to-transparent text-white">
-                  <div className="text-xs font-semibold truncate">{item.title || '未命名回忆'}</div>
-                  <div className="text-[10px] opacity-80 tabular-nums">{item.takenDate}</div>
+                {/* 拍立得底部留白手账题注区 */}
+                <div className="px-1.5 pt-2 flex items-center justify-between gap-1.5">
+                  <div className="font-journal-display text-xs font-bold truncate">
+                    {item.title || '未命名回忆'}
+                  </div>
+                  <div className={`text-[10px] tabular-nums shrink-0 ${muted}`}>{item.takenDate}</div>
                 </div>
               </div>
             ))}

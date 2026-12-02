@@ -8,6 +8,7 @@ import {
   getR2UsageSummary,
   getUserAvatarsConfig
 } from '../services/settingsStore';
+import { signR2GetUrl } from '../services/r2Sign';
 
 interface MoodRow {
   user_id: UserId;
@@ -32,6 +33,16 @@ interface FoodRow {
   name: string;
   created_by: UserId;
   created_at: number;
+}
+
+interface PolaroidRow {
+  id: string;
+  author: UserId;
+  title: string;
+  location: string;
+  taken_date: string;
+  thumb_key: string | null;
+  original_key: string;
 }
 
 function safeParseStringArray(raw: string): UserId[] {
@@ -64,7 +75,11 @@ bootstrapRoutes.get('/', async (c) => {
     whispersResult,
     whispersCountRow,
     foodsResult,
-    momentsCountRow
+    momentsCountRow,
+    galleryCountRow,
+    timelineCountRow,
+    bucketStatsRow,
+    recentPolaroidsResult
   ] = await Promise.all([
     getAnniversaryConfig(db),
     getMoodPresets(db),
@@ -84,7 +99,27 @@ bootstrapRoutes.get('/', async (c) => {
     db
       .prepare('SELECT id, name, created_by, created_at FROM foods ORDER BY created_at ASC')
       .all<FoodRow>(),
-    db.prepare('SELECT COUNT(*) AS count FROM moments').first<{ count: number }>()
+    db.prepare('SELECT COUNT(*) AS count FROM moments').first<{ count: number }>(),
+    db
+      .prepare(
+        "SELECT COUNT(*) AS count FROM media WHERE show_in_gallery = 1 AND visibility = 'shared'"
+      )
+      .first<{ count: number }>(),
+    db.prepare('SELECT COUNT(*) AS count FROM timeline').first<{ count: number }>(),
+    db
+      .prepare(
+        'SELECT COUNT(*) AS total, COALESCE(SUM(done), 0) AS done FROM bucket_items'
+      )
+      .first<{ total: number; done: number }>(),
+    db
+      .prepare(
+        `SELECT id, author, title, location, taken_date, thumb_key, original_key
+         FROM media
+         WHERE show_in_gallery = 1 AND visibility = 'shared' AND media_type = 'photo'
+         ORDER BY created_at DESC
+         LIMIT 3`
+      )
+      .all<PolaroidRow>()
   ]);
 
   const now = Date.now();
@@ -134,6 +169,17 @@ bootstrapRoutes.get('/', async (c) => {
     buildAvatarUrl('B', avatarsConfig.B)
   );
 
+  const recentPolaroids = await Promise.all(
+    (recentPolaroidsResult.results || []).map(async (row) => ({
+      id: row.id,
+      author: row.author,
+      title: row.title,
+      location: row.location,
+      takenDate: row.taken_date,
+      thumbUrl: await signR2GetUrl(c.env, row.thumb_key || row.original_key, { isDevMock })
+    }))
+  );
+
   return c.json({
     user: user.id === 'A' ? userA : userB,
     partner: partnerId === 'A' ? userA : userB,
@@ -149,6 +195,11 @@ bootstrapRoutes.get('/', async (c) => {
     foods,
     r2Usage,
     pushConfig,
-    momentsCount: Number(momentsCountRow?.count ?? 0)
+    momentsCount: Number(momentsCountRow?.count ?? 0),
+    galleryCount: Number(galleryCountRow?.count ?? 0),
+    timelineCount: Number(timelineCountRow?.count ?? 0),
+    bucketTotal: Number(bucketStatsRow?.total ?? 0),
+    bucketDone: Number(bucketStatsRow?.done ?? 0),
+    recentPolaroids
   });
 });

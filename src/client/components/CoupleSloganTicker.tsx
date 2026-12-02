@@ -88,12 +88,18 @@ export function CoupleSloganTicker({ isDark, className = '' }: CoupleSloganTicke
       type="button"
       onClick={advance}
       title="点击切换下一句相处小语"
-      className={`group flex items-center gap-1.5 text-left min-w-0 cursor-pointer select-none ${
-        isDark ? 'text-pink-200/80 hover:text-pink-100' : 'text-rose-500/85 hover:text-rose-600'
+      className={`group flex-1 w-full flex items-center gap-1.5 text-left min-w-0 cursor-pointer select-none ${
+        isDark ? 'text-pink-200/85 hover:text-pink-100' : 'text-[#C23B67] hover:text-rose-600'
       } transition-colors ${className}`}
     >
-      <Sparkles className="w-3 h-3 shrink-0 opacity-80 group-hover:scale-110 transition-transform" />
-      <span className="h-5 overflow-hidden relative flex-1 min-w-0">
+      <Sparkles className="w-3 h-3 shrink-0 opacity-85 group-hover:scale-110 transition-transform" />
+      <span className="h-5 overflow-hidden relative flex-1 min-w-0 block">
+        <span
+          className="invisible block truncate font-medium text-xs leading-5"
+          aria-hidden="true"
+        >
+          {HARMONY_SLOGANS[currIndex]}
+        </span>
         {prevIndex !== null && (
           <span
             key={`prev-${tickKey}`}

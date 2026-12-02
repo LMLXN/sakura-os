@@ -14,14 +14,12 @@ export function IdentityGate({ isDark, onToggleTheme, onSuccess }: IdentityGateP
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const glassCard = isDark
-    ? 'bg-[#2A1523]/78 border-pink-200/15 shadow-[0_20px_50px_-14px_rgba(0,0,0,0.65)] text-pink-50'
-    : 'bg-white/80 border-white/90 shadow-[0_20px_50px_-14px_rgba(244,63,94,0.2)] text-slate-800';
-  const mutedText = isDark ? 'text-pink-200/65' : 'text-slate-500';
-  const strongText = isDark ? 'text-pink-50' : 'text-slate-900';
+  const cardSurface = isDark ? 'journal-card-dark' : 'journal-card-light';
+  const mutedText = isDark ? 'text-pink-200/65' : 'text-[#7D5C6B]';
+  const strongText = isDark ? 'text-[#FFF1F6]' : 'text-[#3D2430]';
   const inputStyle = isDark
-    ? 'bg-black/30 border-pink-200/20 text-pink-50 placeholder:text-pink-200/35 focus:border-rose-400 focus:ring-rose-400/25'
-    : 'bg-white/90 border-rose-200/80 text-slate-800 placeholder:text-slate-400 focus:border-rose-400 focus:ring-rose-400/20';
+    ? 'bg-[#22101B]/75 border-pink-200/20 text-[#FFF1F6] placeholder:text-pink-200/35 focus:border-rose-400 focus:ring-rose-400/25'
+    : 'bg-[#FFF5F0]/90 border-[#F2C7D6] text-[#3D2430] placeholder:text-[#9D7B8A] focus:border-rose-400 focus:ring-rose-400/20';
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -51,38 +49,51 @@ export function IdentityGate({ isDark, onToggleTheme, onSuccess }: IdentityGateP
         type="button"
         onClick={onToggleTheme}
         aria-label="切换浅色/深色主题"
-        className={`fixed top-[calc(1.25rem+var(--safe-top))] right-5 px-3 py-1.5 rounded-full flex items-center gap-1.5 text-xs font-medium backdrop-blur-xl border active:scale-95 transition-all ${
+        className={`fixed top-[calc(1.25rem+var(--safe-top))] right-5 px-3.5 py-1.5 rounded-full flex items-center gap-1.5 text-xs font-semibold backdrop-blur-xl border active:scale-95 transition-all ${
           isDark
-            ? 'bg-[#2A1523]/75 border-pink-200/15 text-pink-100'
-            : 'bg-white/75 border-white text-rose-500 shadow-sm'
+            ? 'journal-card-dark text-pink-100'
+            : 'journal-card-light text-rose-500'
         }`}
       >
         {isDark ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
-        <span>{isDark ? '暗夜莓果' : '樱花浅色'}</span>
+        <span>{isDark ? '暗夜莓果' : '樱花手账'}</span>
       </button>
 
       <div
-        className={`w-full max-w-[400px] rounded-[30px] border backdrop-blur-2xl p-7 sm:p-8 space-y-6 ${glassCard}`}
+        className={`w-full max-w-[404px] rounded-[30px] border backdrop-blur-2xl p-7 sm:p-8 space-y-6 relative ${cardSurface}`}
       >
-        <div className="flex flex-col items-center text-center space-y-3">
+        <span className="washi-tape washi-sakura">♥ SAKURA JOURNAL ♥</span>
+
+        <div className="flex flex-col items-center text-center space-y-3 pt-1">
           <div className="relative w-16 h-16 rounded-[22px] bg-gradient-to-br from-rose-400 via-pink-500 to-fuchsia-500 text-white flex items-center justify-center shadow-[0_12px_28px_-8px_rgba(244,63,94,0.55)]">
             <Heart className="w-8 h-8 fill-white" />
-            <span className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-white text-rose-500 flex items-center justify-center shadow-md">
+            <span
+              className={`absolute -bottom-1 -right-1 w-6 h-6 rounded-full flex items-center justify-center shadow-md border ${
+                isDark
+                  ? 'bg-[#2E1826] border-pink-200/30 text-pink-200'
+                  : 'bg-[#FFFDF9] border-[#F5D0DE] text-rose-500'
+              }`}
+            >
               <Sparkles className="w-3.5 h-3.5" />
             </span>
           </div>
 
           <div className="space-y-1">
-            <h1 className={`text-2xl font-bold tracking-tight ${strongText}`}>SakuraOS</h1>
+            <h1 className={`font-journal-display text-2xl font-bold tracking-tight ${strongText}`}>
+              SakuraOS · 手账本
+            </h1>
             <p className={`text-xs leading-relaxed ${mutedText}`}>
-              双人专属私密空间 · 输入邮箱或用户名识别身份
+              双人专属私密手账空间 · 输入邮箱或用户名识别身份
             </p>
           </div>
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           <div className="space-y-1.5">
-            <label htmlFor="sakura-identifier" className={`text-xs font-semibold flex items-center gap-1.5 ${mutedText}`}>
+            <label
+              htmlFor="sakura-identifier"
+              className={`text-xs font-semibold flex items-center gap-1.5 ${mutedText}`}
+            >
               <UserCheck className="w-3.5 h-3.5 text-rose-400" />
               身份标识
             </label>
@@ -118,7 +129,7 @@ export function IdentityGate({ isDark, onToggleTheme, onSuccess }: IdentityGateP
           <button
             type="submit"
             disabled={submitting}
-            className="w-full py-3 rounded-2xl bg-gradient-to-r from-rose-500 via-pink-500 to-fuchsia-500 hover:brightness-105 text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-[0_10px_24px_-8px_rgba(244,63,94,0.55)] active:scale-[0.98] transition-all disabled:opacity-60"
+            className="w-full py-3 rounded-full bg-gradient-to-r from-rose-500 via-pink-500 to-fuchsia-500 hover:brightness-105 text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-[0_10px_24px_-8px_rgba(244,63,94,0.55)] active:scale-[0.98] transition-all disabled:opacity-60"
           >
             {submitting ? (
               <>
@@ -127,7 +138,7 @@ export function IdentityGate({ isDark, onToggleTheme, onSuccess }: IdentityGateP
               </>
             ) : (
               <>
-                <span>进入空间</span>
+                <span>翻开我们的小世界</span>
                 <ArrowRight className="w-4 h-4" />
               </>
             )}
@@ -135,8 +146,8 @@ export function IdentityGate({ isDark, onToggleTheme, onSuccess }: IdentityGateP
         </form>
 
         <div
-          className={`pt-2 border-t flex items-center justify-center gap-1.5 text-[11px] ${
-            isDark ? 'border-pink-200/10 text-pink-200/50' : 'border-rose-100 text-slate-400'
+          className={`pt-3 border-t border-dashed flex items-center justify-center gap-1.5 text-[11px] ${
+            isDark ? 'border-pink-200/15 text-pink-200/55' : 'border-[#EFC3D3] text-[#7D5C6B]'
           }`}
         >
           <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />

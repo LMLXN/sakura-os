@@ -5,13 +5,11 @@ interface SkeletonProps {
 }
 
 function pulseBg(isDark: boolean) {
-  return isDark ? 'bg-pink-200/10' : 'bg-rose-200/45';
+  return isDark ? 'bg-pink-200/12' : 'bg-[#F3DCE4]/75';
 }
 
 function cardBg(isDark: boolean) {
-  return isDark
-    ? 'bg-[#2A1523]/72 border-pink-200/15'
-    : 'bg-white/72 border-white/85 shadow-[0_12px_34px_-10px_rgba(244,63,94,0.1)]';
+  return isDark ? 'journal-card-dark' : 'journal-card-light';
 }
 
 export function DesktopSkeleton({
@@ -81,7 +79,7 @@ export function DesktopSkeleton({
 
 export function JournalSkeleton({ isDark }: SkeletonProps) {
   const pulse = pulseBg(isDark);
-  const card = isDark ? 'bg-white/6 border-pink-200/12' : 'bg-white/85 border-rose-100';
+  const card = cardBg(isDark);
 
   return (
     <div className="space-y-4 animate-pulse">
@@ -123,7 +121,7 @@ export function GallerySkeleton({ isDark }: SkeletonProps) {
 
 export function TimelineSkeleton({ isDark }: SkeletonProps) {
   const pulse = pulseBg(isDark);
-  const card = isDark ? 'bg-white/6 border-pink-200/12' : 'bg-white/85 border-rose-100';
+  const card = cardBg(isDark);
 
   return (
     <div className="relative pl-5 space-y-5 animate-pulse before:content-[''] before:absolute before:left-[7px] before:top-2 before:bottom-2 before:w-[2px] before:bg-rose-300/40">
@@ -144,7 +142,7 @@ export function TimelineSkeleton({ isDark }: SkeletonProps) {
 
 export function BucketSkeleton({ isDark }: SkeletonProps) {
   const pulse = pulseBg(isDark);
-  const card = isDark ? 'bg-white/6 border-pink-200/12' : 'bg-white/85 border-rose-100';
+  const card = cardBg(isDark);
 
   return (
     <div className="space-y-2 animate-pulse">
@@ -175,10 +173,8 @@ export function ErrorRetryCard({
 }) {
   return (
     <div
-      className={`rounded-[22px] border p-6 text-center space-y-3 ${
-        isDark
-          ? 'bg-white/6 border-rose-400/25 text-pink-50'
-          : 'bg-white/85 border-rose-200 text-slate-800 shadow-sm'
+      className={`rounded-[24px] border p-6 text-center space-y-3 ${
+        isDark ? 'journal-card-dark' : 'journal-card-light'
       }`}
     >
       <div className="w-10 h-10 rounded-2xl bg-rose-500/15 text-rose-500 mx-auto flex items-center justify-center">

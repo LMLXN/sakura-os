@@ -21,10 +21,8 @@ export function TimelineApp({ users, isDark, showToast }: TimelineAppProps) {
   const [description, setDescription] = useState('');
   const [tag, setTag] = useState('特别时刻');
 
-  const cardStyle = isDark
-    ? 'bg-white/6 border-pink-200/12 text-pink-50'
-    : 'bg-white/85 border-rose-100 text-slate-800 shadow-sm';
-  const muted = isDark ? 'text-pink-200/60' : 'text-slate-500';
+  const cardStyle = isDark ? 'journal-card-dark' : 'journal-card-light';
+  const muted = isDark ? 'text-pink-200/65' : 'text-[#7D5C6B]';
 
   const loadTimeline = useCallback(async () => {
     setLoading(true);
@@ -167,7 +165,7 @@ export function TimelineApp({ users, isDark, showToast }: TimelineAppProps) {
           时间轴还没有记录，点击右上角「记录新节点」写下你们的第一个故事起点吧 ✨
         </div>
       ) : (
-        <div className="relative pl-5 space-y-5 before:content-[''] before:absolute before:left-[7px] before:top-2 before:bottom-2 before:w-[2px] before:bg-gradient-to-b before:from-rose-400 before:via-pink-300 before:to-rose-200/40">
+        <div className="relative pl-5 space-y-5 before:content-[''] before:absolute before:left-[7px] before:top-2 before:bottom-2 before:border-l-2 before:border-dashed before:border-rose-300/75 dark:before:border-pink-300/30">
           {items.map((item, idx) => {
             const showMonthBadge = idx === 0 || items[idx - 1].monthGroup !== item.monthGroup;
             return (
@@ -190,11 +188,13 @@ export function TimelineApp({ users, isDark, showToast }: TimelineAppProps) {
 
                 <div className={`rounded-[22px] border p-4 group ${cardStyle}`}>
                   <div className="flex items-center justify-between gap-2 mb-1.5">
-                    <h3 className="text-sm font-bold">{item.title}</h3>
+                    <h3 className="font-journal-display text-sm font-bold">{item.title}</h3>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <span
-                        className={`text-[10px] px-2 py-0.5 rounded-full ${
-                          isDark ? 'bg-white/10 text-pink-200' : 'bg-rose-50 text-rose-500'
+                        className={`text-[10px] px-2.5 py-0.5 rounded-full font-medium border ${
+                          isDark
+                            ? 'bg-white/10 border-pink-200/18 text-pink-200'
+                            : 'bg-[#FFF2EC] border-[#F4CEDB] text-rose-600'
                         }`}
                       >
                         {item.tag}

@@ -114,10 +114,8 @@ export function SettingsApp({
     };
   }, [isNativeApp]);
 
-  const cardStyle = isDark
-    ? 'bg-white/6 border-pink-200/12 text-pink-50'
-    : 'bg-white/85 border-rose-100 text-slate-800 shadow-sm';
-  const muted = isDark ? 'text-pink-200/60' : 'text-slate-500';
+  const cardStyle = isDark ? 'journal-card-dark' : 'journal-card-light';
+  const muted = isDark ? 'text-pink-200/65' : 'text-[#7D5C6B]';
 
   const handleChannelChange = (channel: PushChannel) => {
     if (channel === pushConfig.channel) return;

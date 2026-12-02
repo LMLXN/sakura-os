@@ -72,16 +72,14 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
   const [confirmDeleteItemId, setConfirmDeleteItemId] = useState<string | null>(null);
   const [deletingItemId, setDeletingItemId] = useState<string | null>(null);
 
-  const muted = isDark ? 'text-pink-200/60' : 'text-slate-500';
-  const cardStyle = isDark
-    ? 'bg-white/6 border-pink-200/12 text-pink-50'
-    : 'bg-white/85 border-rose-100 text-slate-800 shadow-sm';
+  const muted = isDark ? 'text-pink-200/65' : 'text-[#7D5C6B]';
+  const cardStyle = isDark ? 'journal-card-dark' : 'journal-card-light';
   const inputStyle = isDark
-    ? 'bg-black/25 border-pink-200/15 text-pink-50 placeholder:text-pink-200/40'
-    : 'bg-white border-rose-200 text-slate-800';
+    ? 'bg-[#22101B]/75 border-pink-200/18 text-[#FFF1F6] placeholder:text-pink-200/40'
+    : 'bg-[#FFF5F0]/90 border-[#F2C7D6] text-[#3D2430] placeholder:text-[#9D7B8A]';
   const selectStyle = isDark
-    ? 'bg-[#2A1523] border-pink-200/15 text-pink-50'
-    : 'bg-white border-rose-200 text-slate-700';
+    ? 'bg-[#2E1826] border-pink-200/18 text-[#FFF1F6]'
+    : 'bg-[#FFF5F0]/95 border-[#F2C7D6] text-[#3D2430]';
 
   const loadBucket = useCallback(async () => {
     setLoading(true);
@@ -411,8 +409,8 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
           </span>
         </div>
         <div
-          className={`w-full h-2.5 rounded-full overflow-hidden ${
-            isDark ? 'bg-white/10' : 'bg-rose-100'
+          className={`w-full h-2.5 rounded-full overflow-hidden border ${
+            isDark ? 'bg-[#22101B]/80 border-pink-200/15' : 'bg-[#F5E1E8]/85 border-[#ECC8D5]'
           }`}
         >
           <div
@@ -900,7 +898,7 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
 
                 <div className="flex items-center gap-1.5 shrink-0">
                   {item.done && !isConfirmingDelete && (
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/12 text-rose-500 font-medium">
+                    <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-rose-500/12 border border-rose-300/40 text-rose-500 font-semibold">
                       已达成
                     </span>
                   )}

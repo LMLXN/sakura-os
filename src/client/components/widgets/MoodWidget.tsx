@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Pencil, Plus, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
+import { Edit3, Pencil, Plus, RotateCcw, Smile, Trash2, X } from 'lucide-react';
 import { formatRelativeTime } from '../../lib/calendar';
 import { UserAvatar } from '../UserAvatar';
 import type { MoodEntry, MoodPresetItem, UserId, UserProfile } from '../../types';
@@ -97,11 +97,9 @@ export function MoodWidget({
     };
   }, [pickerOpen, editingPresets, updatePopoverPosition, closePicker]);
 
-  const glassCard = isDark
-    ? 'bg-[#2A1523]/72 border-pink-200/15 shadow-[0_12px_36px_-10px_rgba(0,0,0,0.55)] text-pink-50'
-    : 'bg-white/72 border-white/85 shadow-[0_12px_34px_-10px_rgba(244,63,94,0.14)] text-slate-800';
-  const mutedText = isDark ? 'text-pink-200/60' : 'text-slate-500';
-  const strongText = isDark ? 'text-pink-50' : 'text-slate-900';
+  const glassCard = isDark ? 'journal-card-dark' : 'journal-card-light';
+  const mutedText = isDark ? 'text-pink-200/65' : 'text-[#7D5C6B]';
+  const strongText = isDark ? 'text-[#FFF1F6]' : 'text-[#3D2430]';
 
   const handleSelect = async (emoji: string, label: string) => {
     if (submitting) return;
@@ -174,101 +172,174 @@ export function MoodWidget({
       await onSaveMoodPresets(cleaned);
       setEditingPresets(false);
     } catch {
-      // 错误提示由上层 onSaveMoodPresets 负责展示
+      // 错误提示由上层负责展示
     } finally {
       setSavingPresets(false);
     }
   };
 
   const inputCls = isDark
-    ? 'bg-black/25 border-pink-200/15 text-pink-50 placeholder:text-pink-200/40'
-    : 'bg-rose-50/55 border-rose-200/75 text-slate-800 placeholder:text-slate-400';
+    ? 'bg-[#22101B]/75 border-pink-200/18 text-[#FFF1F6] placeholder:text-pink-200/40'
+    : 'bg-[#FFF5F0]/90 border-[#E9D5C4] text-[#3D2430] placeholder:text-[#9D7B8A]';
 
   return (
     <div
       ref={cardRef}
-      className={`${isDesktopLayout ? 'col-span-4' : 'col-span-1'} ${glassCard} backdrop-blur-xl border rounded-[22px] p-4 flex flex-col justify-between relative`}
+      className={`${isDesktopLayout ? 'col-span-4' : 'col-span-1'} ${glassCard} backdrop-blur-xl border rounded-2xl p-4 sm:p-5 flex flex-col justify-between relative overflow-visible`}
     >
-      <div className="flex items-center justify-between">
-        <span className="text-[11px] font-semibold tracking-wide text-pink-500 flex items-center gap-1">
-          <Sparkles className="w-3.5 h-3.5" />
+      <span className="washi-tape washi-peach washi-gingham !left-auto !right-6 !translate-x-0 !rotate-2">
+        DAILY MOOD TAPE
+      </span>
+
+      <div className="flex items-center justify-between gap-2 pt-1">
+        <span
+          className={`font-journal-display ${
+            isDesktopLayout ? 'text-[15px]' : 'text-xs'
+          } font-bold tracking-tight flex items-center gap-1.5 ${strongText}`}
+        >
+          <Smile className="w-4 h-4 text-[#DE2B54]" />
           双人心情
         </span>
-        <span className={`text-[10px] ${mutedText}`}>点自己切换</span>
+        <span
+          className={`text-[10px] font-medium px-2 py-0.5 rounded-md border border-dashed ${
+            isDark
+              ? 'bg-pink-500/12 border-pink-300/25 text-pink-200'
+              : 'bg-[#FFF2F6] border-[#F7C6D5] text-[#8C6070]'
+          }`}
+        >
+          ✿ 同步心动时刻
+        </span>
       </div>
 
-      <div className={`grid grid-cols-2 my-auto ${isDesktopLayout ? 'gap-3 pt-2' : 'gap-1.5 pt-2'}`}>
+      <div className={`grid grid-cols-2 my-2.5 ${isDesktopLayout ? 'gap-2.5' : 'gap-1.5'}`}>
         {(['A', 'B'] as UserId[]).map((uid) => {
           const user = users[uid];
           const mood = moods[uid];
           const isMe = currentUser === uid;
+          const isA = uid === 'A';
           return (
             <button
               key={uid}
               type="button"
               onClick={() => {
                 if (isMe) {
-                  if (pickerOpen) {
-                    closePicker();
-                  } else {
-                    setPickerOpen(true);
-                  }
+                  setPickerOpen((v) => {
+                    if (v) setEditingPresets(false);
+                    return !v;
+                  });
                 } else {
                   onHint(`${user.name}的心情由 TA 自己更新哦`);
                 }
               }}
-              className={`flex flex-col items-center rounded-2xl transition-all ${
-                isDesktopLayout ? 'px-2.5 py-3' : 'px-1.5 py-2'
+              className={`flex flex-col items-center rounded-xl border text-center relative overflow-hidden transition-all ${
+                isDesktopLayout ? 'p-3' : 'px-1.5 py-2.5'
               } ${
-                isMe
+                isA
                   ? isDark
-                    ? 'bg-pink-500/15 ring-1 ring-pink-400/40 active:scale-95 cursor-pointer'
-                    : 'bg-rose-50/90 ring-1 ring-rose-300/60 active:scale-95 cursor-pointer'
-                  : 'opacity-90 cursor-default'
-              }`}
+                    ? 'bg-pink-500/10 border-pink-300/25'
+                    : 'bg-[#FFF6F9] border-[#F7CDD9]'
+                  : isDark
+                    ? 'bg-amber-950/20 border-pink-200/18'
+                    : 'bg-[#FAF5EE] border-[#E9D5C4]'
+              } ${isMe ? 'cursor-pointer hover:-translate-y-0.5 active:scale-95' : 'cursor-default'}`}
             >
+              {/* 变体二照片角贴纸装饰 */}
+              {isA ? (
+                <span
+                  className="corner-photo-tab top-0 left-0 border-t-[13px] border-l-[13px] border-t-[#F9A8BD] border-l-[#F9A8BD] border-b-[13px] border-b-transparent border-r-[13px] border-r-transparent"
+                  aria-hidden="true"
+                />
+              ) : (
+                <span
+                  className="corner-photo-tab top-0 right-0 border-t-[13px] border-r-[13px] border-t-[#E6C6B0] border-r-[#E6C6B0] border-b-[13px] border-b-transparent border-l-[13px] border-l-transparent"
+                  aria-hidden="true"
+                />
+              )}
+
               <span
-                className={`${
+                className={`font-journal-display ${
                   isDesktopLayout ? 'text-sm' : 'text-xs'
                 } font-bold tracking-wide mb-2 truncate max-w-full ${strongText}`}
               >
                 {user.name}
               </span>
+
               <div className="relative">
                 {isMe && (
-                  <span className="absolute -inset-1 rounded-full bg-rose-400/35 animate-ping-slow" />
+                  <span className="absolute -inset-1 rounded-full bg-rose-400/25 animate-ping-slow" />
                 )}
                 <UserAvatar
                   user={user}
-                  className={`relative shadow-md border-2 ${
-                    isDark ? 'border-pink-200/30' : 'border-white/90'
-                  } ${isDesktopLayout ? 'w-16 h-16' : 'w-12 h-12'}`}
+                  className={`relative shadow-xs border-2 ${
+                    isA
+                      ? isDark
+                        ? 'border-pink-300/40'
+                        : 'border-[#FBB2C5]'
+                      : isDark
+                        ? 'border-amber-200/30'
+                        : 'border-[#ECC8AF]'
+                  } ${isDesktopLayout ? 'w-14 h-14' : 'w-11 h-11'}`}
                   textClassName={`text-white font-semibold ${
-                    isDesktopLayout ? 'text-xl' : 'text-base'
+                    isDesktopLayout ? 'text-lg' : 'text-sm'
                   }`}
                 />
                 <span
-                  className={`absolute -bottom-0.5 -right-0.5 rounded-full flex items-center justify-center shadow ${
-                    isDesktopLayout ? 'w-6 h-6 text-xs' : 'w-5 h-5 text-[11px]'
-                  } ${isDark ? 'bg-[#2A1523]' : 'bg-white'}`}
+                  className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#10B981] border-2 border-white"
+                  aria-hidden="true"
+                />
+              </div>
+
+              {/* 保留用户指定两行贴纸：Emoji 第一行居中，文字描述第二行单行不换行 */}
+              <div
+                className={`w-full mt-2 px-1.5 py-1.5 rounded-xl border border-dashed flex flex-col items-center justify-center shadow-2xs ${
+                  isDark
+                    ? 'bg-[#22101B]/80 border-pink-300/35 text-[#FFF1F6]'
+                    : isA
+                      ? 'bg-[#FFFDF9] border-[#F43F5E]/65 text-[#DE2B54]'
+                      : 'bg-[#FFFDF9] border-[#A97489]/65 text-[#784659]'
+                }`}
+              >
+                <span
+                  className={`${isDesktopLayout ? 'text-base' : 'text-sm'} leading-none`}
+                  aria-hidden="true"
                 >
                   {mood.emoji}
                 </span>
+                <span
+                  className={`font-journal-display ${
+                    isDesktopLayout ? 'text-xs' : 'text-[11px]'
+                  } font-bold whitespace-nowrap overflow-hidden text-ellipsis max-w-full leading-tight mt-0.5`}
+                >
+                  {mood.label}
+                </span>
               </div>
-              <span
-                className={`${
-                  isDesktopLayout ? 'text-xs' : 'text-[11px]'
-                } font-semibold mt-2 truncate max-w-full ${strongText}`}
-              >
-                {mood.label}
-              </span>
-              <span className={`text-[10px] mt-0.5 tabular-nums truncate max-w-full ${mutedText}`}>
+
+              <span className={`text-[10px] mt-1.5 tabular-nums truncate max-w-full ${mutedText}`}>
                 {formatRelativeTime(mood.updatedAt, nowMs)}
               </span>
             </button>
           );
         })}
       </div>
+
+      {/* 底部虚线樱粉心情便签按钮 */}
+      <button
+        type="button"
+        onClick={() => {
+          setPickerOpen((v) => {
+            if (v) setEditingPresets(false);
+            return !v;
+          });
+        }}
+        className={`w-full py-1.5 px-3 rounded-xl text-xs font-journal-display font-bold border border-dashed flex items-center justify-center gap-1 transition-all active:scale-98 ${
+          isDark
+            ? 'bg-pink-500/15 hover:bg-pink-500/25 border-pink-300/30 text-pink-100'
+            : 'bg-[#FFF0F4] hover:bg-[#FFE3EC] border-[#F7BFCE] text-[#DE2B54]'
+        }`}
+      >
+        <Edit3 className="w-3.5 h-3.5" />
+        <span>贴上我的今日新心情便签</span>
+      </button>
 
       {/* 胶囊心情选择器浮层（通过 Portal 挂载到 body，支持直接编辑候选内容） */}
       {pickerOpen &&
@@ -287,14 +358,12 @@ export function MoodWidget({
                 left: `${popoverStyle.left}px`,
                 width: `${popoverStyle.width}px`
               }}
-              className={`fixed z-[70] p-3.5 rounded-[22px] border backdrop-blur-2xl shadow-2xl animate-fade-in ${
-                isDark
-                  ? 'bg-[#2C1625]/96 border-pink-200/20 text-pink-50'
-                  : 'bg-white/96 border-rose-100 text-slate-800'
+              className={`fixed z-[70] p-3.5 rounded-[24px] border backdrop-blur-2xl shadow-2xl animate-fade-in ${
+                isDark ? 'journal-card-dark' : 'journal-card-light'
               }`}
             >
               <div className="flex items-center justify-between gap-2 mb-2.5">
-                <span className={`text-xs font-semibold truncate ${strongText}`}>
+                <span className={`font-journal-display text-xs font-bold truncate ${strongText}`}>
                   {editingPresets
                     ? '编辑心情候选'
                     : `更新「${users[currentUser].name}」的心情`}
@@ -308,7 +377,7 @@ export function MoodWidget({
                       className={`px-2 py-0.5 rounded-full text-[11px] font-medium transition-colors ${
                         isDark
                           ? 'bg-white/10 text-pink-200 hover:bg-white/15'
-                          : 'bg-rose-50 text-rose-500 hover:bg-rose-100'
+                          : 'bg-[#FFF0F4] text-[#DE2B54] hover:bg-[#FFE3EC]'
                       }`}
                     >
                       取消
@@ -320,7 +389,7 @@ export function MoodWidget({
                       className={`px-2 py-0.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 transition-colors ${
                         isDark
                           ? 'bg-white/10 text-pink-200 hover:bg-white/15'
-                          : 'bg-rose-50 text-rose-500 hover:bg-rose-100'
+                          : 'bg-[#FFF0F4] text-[#DE2B54] hover:bg-[#FFE3EC]'
                       }`}
                     >
                       <Pencil className="w-3 h-3" />
@@ -378,7 +447,7 @@ export function MoodWidget({
                   </div>
 
                   {draftPresets.length < 16 && (
-                    <div className="flex items-center gap-1.5 pt-1.5 border-t border-rose-200/25">
+                    <div className="flex items-center gap-1.5 pt-1.5 border-t border-dashed border-rose-200/40">
                       <input
                         type="text"
                         value={newEmoji}
@@ -415,7 +484,7 @@ export function MoodWidget({
                         className={`px-2.5 py-1 rounded-xl text-xs font-medium inline-flex items-center gap-0.5 shrink-0 active:scale-95 transition-transform ${
                           isDark
                             ? 'bg-pink-500/25 text-pink-100 hover:bg-pink-500/35'
-                            : 'bg-rose-100 text-rose-600 hover:bg-rose-200/80'
+                            : 'bg-[#FFE4EC] text-[#DE2B54] hover:bg-[#FFD3E0]'
                         }`}
                       >
                         <Plus className="w-3 h-3" />
@@ -440,7 +509,7 @@ export function MoodWidget({
                       type="button"
                       disabled={savingPresets}
                       onClick={() => void handleSavePresets()}
-                      className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-rose-500 text-white active:scale-95 transition-transform disabled:opacity-60"
+                      className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#DE2B54] text-white active:scale-95 transition-transform disabled:opacity-60"
                     >
                       {savingPresets ? '保存中…' : '保存候选'}
                     </button>
@@ -455,10 +524,10 @@ export function MoodWidget({
                         type="button"
                         disabled={submitting}
                         onClick={() => handleSelect(item.emoji, item.label)}
-                        className={`px-2.5 py-1 rounded-full text-xs flex items-center gap-1 transition-all active:scale-95 ${
+                        className={`px-2.5 py-1 rounded-full text-xs flex items-center gap-1 border border-dashed transition-all active:scale-95 ${
                           isDark
-                            ? 'bg-white/10 hover:bg-rose-500/30 text-pink-50'
-                            : 'bg-rose-50 hover:bg-rose-100 text-slate-700'
+                            ? 'bg-white/10 border-pink-200/20 hover:bg-rose-500/30 text-pink-50'
+                            : 'bg-[#FFF5F8] border-[#F7C6D5] hover:bg-[#FFE4EC] text-[#3D2430]'
                         }`}
                       >
                         <span>{item.emoji}</span>
@@ -484,7 +553,7 @@ export function MoodWidget({
                     <button
                       type="submit"
                       disabled={submitting}
-                      className="px-3 py-1.5 rounded-full text-xs font-medium bg-rose-500 text-white active:scale-95 transition-transform disabled:opacity-60"
+                      className="px-3 py-1.5 rounded-full text-xs font-medium bg-[#DE2B54] text-white active:scale-95 transition-transform disabled:opacity-60"
                     >
                       同步
                     </button>

@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BookOpen,
+  ArrowRight,
+  BookMarked,
+  Camera,
   Clock,
   Heart,
-  Image as ImageIcon,
-  ListChecks,
   Moon,
+  Package,
+  Palette,
   RefreshCw,
-  Settings,
   ShieldCheck,
   Sun,
   X
@@ -109,6 +110,46 @@ function loadInitialLiquidBg(): boolean {
   } catch {
     return true;
   }
+}
+
+function SmsFilledIcon({ className = 'w-6 h-6' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+      <path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM9 11H7V9h2v2zm4 0h-2V9h2v2zm4 0h-2V9h2v2z" />
+    </svg>
+  );
+}
+
+function PhotoLibraryFilledIcon({ className = 'w-6 h-6' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+      <path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-8.5 7.5 2.03 2.71L16.5 8.5 20 13H8l3.5-3.5z" />
+    </svg>
+  );
+}
+
+function AutoGraphIcon({ className = 'w-6 h-6' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+      <path d="M14.06 9.94 12 9l2.06-.94L15 6l.94 2.06L18 9l-2.06.94L15 12l-.94-2.06zM4 14l.94-2.06L7 11l-2.06-.94L4 8l-.94 2.06L1 11l2.06.94L4 14zm4.5-5 1.09-2.41L12 5.5 9.59 4.41 8.5 2 7.41 4.41 5 5.5l2.41 1.09L8.5 9zm-4 11.5 6-6.01 4 4L23 8.93l-1.41-1.41-7.09 7.97-4-4L3 19l1.5 1.5z" />
+    </svg>
+  );
+}
+
+function TaskAltIcon({ className = 'w-6 h-6' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+      <path d="M22 5.18 10.59 16.6l-4.24-4.24 1.41-1.41 2.83 2.83 10-10L22 5.18zm-2.21 5.04c.13.57.21 1.17.21 1.78 0 4.42-3.58 8-8 8s-8-3.58-8-8 3.58-8 8-8c1.58 0 3.04.46 4.28 1.25l1.44-1.44C16.1 2.67 14.13 2 12 2 6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10c0-1.19-.22-2.33-.6-3.39l-1.61 1.61z" />
+    </svg>
+  );
+}
+
+function GearFilledIcon({ className = 'w-6 h-6' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+      <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z" />
+    </svg>
+  );
 }
 
 export default function App() {
@@ -238,51 +279,84 @@ export default function App() {
     return `${hh}:${mm}`;
   }, [nowDate]);
 
-  const glassCard = isDark
-    ? 'bg-[#2A1523]/72 border-pink-200/15 shadow-[0_12px_36px_-10px_rgba(0,0,0,0.55)] text-pink-50'
-    : 'bg-white/72 border-white/85 shadow-[0_12px_34px_-10px_rgba(244,63,94,0.14)] text-slate-800';
-  const mutedText = isDark ? 'text-pink-200/60' : 'text-slate-500';
-  const strongText = isDark ? 'text-pink-50' : 'text-slate-900';
+  const glassCard = isDark ? 'journal-card-dark' : 'journal-card-light';
+  const mutedText = isDark ? 'text-pink-200/65' : 'text-[#7D5C6B]';
+  const strongText = isDark ? 'text-[#FFF1F6]' : 'text-[#3D2430]';
 
   const dockApps = useMemo(
     () => [
       {
         id: 'journal' as AppId,
         label: '碎碎念',
-        icon: BookOpen,
-        grad: 'from-rose-400 to-pink-500',
+        subtitle: '甜蜜便签气泡',
+        pillText: `${data?.momentsCount ?? 0} 条随笔 ✎`,
+        icon: SmsFilledIcon,
+        grad: 'from-[#FFE4EC] to-[#FFD0DD]',
+        iconColor: 'text-[#DE2B54] border-[#FBB2C5]',
+        tapeCls: 'washi-sakura washi-dots !-rotate-2',
+        pillCls: isDark
+          ? 'bg-rose-500/18 border-pink-300/25 text-pink-200'
+          : 'bg-[#FFF0F4] border-[#F9BDCE] text-[#DE2B54]',
         badge: data?.momentsCount || 0
       },
       {
         id: 'gallery' as AppId,
         label: '相册',
-        icon: ImageIcon,
-        grad: 'from-pink-400 to-fuchsia-500',
+        subtitle: '拍立得胶卷馆',
+        pillText: `${data?.galleryCount ?? 0} 张回忆 📷`,
+        icon: PhotoLibraryFilledIcon,
+        grad: 'from-[#FFEEDB] to-[#FED7AA]',
+        iconColor: 'text-[#EA580C] border-[#FBCFA8]',
+        tapeCls: 'washi-peach washi-gingham !rotate-1',
+        pillCls: isDark
+          ? 'bg-amber-500/18 border-amber-300/25 text-amber-200'
+          : 'bg-[#FFF7ED] border-[#FED7AA] text-[#C2410C]',
         badge: 0
       },
       {
         id: 'timeline' as AppId,
         label: '时间轴',
-        icon: Clock,
-        grad: 'from-orange-300 to-rose-400',
+        subtitle: '足迹与里程碑',
+        pillText: `${data?.timelineCount ?? 0} 个里程碑 🚩`,
+        icon: AutoGraphIcon,
+        grad: 'from-[#FFE5EE] to-[#FCE7F3]',
+        iconColor: 'text-[#DB2777] border-[#FBCFE8]',
+        tapeCls: 'washi-sakura washi-dots !-rotate-1',
+        pillCls: isDark
+          ? 'bg-pink-500/18 border-pink-300/25 text-pink-200'
+          : 'bg-[#FDF2F8] border-[#FBCFE8] text-[#BE185D]',
         badge: 0
       },
       {
         id: 'bucket' as AppId,
         label: '清单',
-        icon: ListChecks,
-        grad: 'from-rose-500 to-pink-600',
+        subtitle: '情侣100件小事',
+        pillText: `${data?.bucketDone ?? 0}/${data?.bucketTotal ?? 0} 达成 ✓`,
+        icon: TaskAltIcon,
+        grad: 'from-[#EAF8EE] to-[#DCF2E4]',
+        iconColor: 'text-[#16A34A] border-[#BBF7D0]',
+        tapeCls: 'washi-mint washi-gingham !rotate-2',
+        pillCls: isDark
+          ? 'bg-emerald-500/18 border-emerald-300/25 text-emerald-200'
+          : 'bg-[#F0FDF4] border-[#BBF7D0] text-[#15803D]',
         badge: 0
       },
       {
         id: 'settings' as AppId,
         label: '设置',
-        icon: Settings,
-        grad: 'from-slate-400 to-rose-400',
+        subtitle: '隐私与偏好',
+        pillText: '私密加密本 🔒',
+        icon: GearFilledIcon,
+        grad: 'from-[#FAF3EC] to-[#F1E4D6]',
+        iconColor: 'text-[#78543E] border-[#DECAA8]',
+        tapeCls: 'washi-peach washi-dots !-rotate-1',
+        pillCls: isDark
+          ? 'bg-white/10 border-pink-200/20 text-pink-100'
+          : 'bg-[#FAF4ED] border-[#E3CDBC] text-[#78543E]',
         badge: 0
       }
     ],
-    [data?.momentsCount]
+    [data?.momentsCount, data?.galleryCount, data?.timelineCount, data?.bucketDone, data?.bucketTotal, isDark]
   );
 
   // ---------------- 桌面小组件 & 设置页真实 API 联调回调 ----------------
@@ -647,7 +721,7 @@ export default function App() {
   const renderWidgets = (desktopLayout: boolean) => {
     if (!data) return null;
     return (
-      <div className={desktopLayout ? 'grid grid-cols-12 gap-5' : 'grid grid-cols-2 gap-3.5'}>
+      <div className={desktopLayout ? 'grid grid-cols-12 gap-5 pt-2' : 'grid grid-cols-2 gap-4 pt-2'}>
         <LoveClockWidget
           anniversary={data.anniversary}
           nowDate={nowDate}
@@ -693,8 +767,130 @@ export default function App() {
           r2Usage={data.r2Usage}
           isDark={isDark}
           isDesktopLayout={desktopLayout}
+          onOpenGallery={() => setActiveApp('gallery')}
         />
       </div>
+    );
+  };
+
+  const closeAppModal = useCallback(() => {
+    setActiveApp(null);
+    void fetchBootstrap();
+  }, [fetchBootstrap]);
+
+  const renderPolaroidSection = () => {
+    if (!data) return null;
+    const slots = [0, 1, 2];
+    const rotCls = ['-rotate-1', 'rotate-1', '-rotate-0.5'];
+    const tapeStyles = [
+      { cls: 'washi-sakura washi-dots', label: '♥ SWEET MOMENT ♥' },
+      { cls: 'washi-peach washi-gingham', label: '★ COZY BISTRO ★' },
+      { cls: 'washi-mint washi-dots', label: '✿ OUR MEMORY ✿' }
+    ];
+    const hashTags = ['#SweetMoment', '#WarmNote', '#SakuraDay'];
+
+    return (
+      <section
+        className={`w-full ${glassCard} backdrop-blur-xl border rounded-2xl p-5 md:p-6 flex flex-col gap-4 relative overflow-visible mt-6`}
+      >
+        <span className="washi-tape washi-sakura washi-dots !left-1/3 !translate-x-0 !rotate-1">
+          POLAROID MEMORY SCRAPBOOK
+        </span>
+
+        <div className="flex items-center justify-between gap-2 pt-1">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <BookMarked className="w-4 h-4 text-[#DE2B54] shrink-0" />
+            <h2 className={`font-journal-display text-base sm:text-[17px] font-bold truncate ${strongText}`}>
+              拍立得手账手帖 · 近期闪光碎片
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveApp('gallery')}
+            className="text-[#DE2B54] dark:text-pink-200 hover:underline text-xs font-journal-display font-bold flex items-center gap-1 shrink-0"
+          >
+            <span>翻阅整本剪贴手账</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 items-stretch pt-2">
+          {slots.map((slotIdx) => {
+            const photo = data.recentPolaroids?.[slotIdx];
+            const tape = tapeStyles[slotIdx];
+            return (
+              <button
+                key={photo ? photo.id : `empty-${slotIdx}`}
+                type="button"
+                onClick={() => setActiveApp('gallery')}
+                className={`p-3 pb-4 rounded-xl border text-left ${rotCls[slotIdx]} hover:rotate-0 hover:scale-[1.02] active:scale-[0.98] transition-all flex flex-col relative group ${
+                  isDark ? 'journal-polaroid-dark' : 'journal-polaroid-light border-[#EFE2D6]'
+                }`}
+              >
+                <span className={`washi-tape ${tape.cls} !-top-3 !px-3`}>
+                  {photo ? `♥ ${photo.takenDate.slice(5).replace('-', '.')} ♥` : tape.label}
+                </span>
+
+                {slotIdx === 0 && <span className="paper-clip -top-3 left-3 -rotate-12" aria-hidden="true" />}
+                {slotIdx === 1 && <span className="paper-clip -top-3 right-3 rotate-12" aria-hidden="true" />}
+
+                <div
+                  className={`w-full h-40 sm:h-44 rounded-lg overflow-hidden mb-2.5 border relative ${
+                    isDark ? 'bg-[#22101B] border-pink-200/15' : 'bg-[#FAF2EB] border-[#F2E5D9]'
+                  }`}
+                >
+                  {photo ? (
+                    <img
+                      src={photo.thumbUrl}
+                      alt={photo.title || '拍立得回忆'}
+                      loading="lazy"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    />
+                  ) : (
+                    <div
+                      className={`w-full h-full flex flex-col items-center justify-center gap-2 ${
+                        isDark
+                          ? 'bg-gradient-to-br from-rose-950/50 via-[#2E1826] to-pink-950/40 text-pink-200/75'
+                          : 'bg-gradient-to-br from-[#FFF2F6] via-[#FFF9F2] to-[#FCE7F3] text-[#A64B62]'
+                      }`}
+                    >
+                      <Camera className="w-7 h-7 opacity-75" />
+                      <span className="font-journal-display text-xs font-bold">
+                        夹入第 {slotIdx + 1} 张拍立得回忆
+                      </span>
+                    </div>
+                  )}
+                  <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-sm bg-black/40 backdrop-blur-xs text-white text-[9px] font-medium">
+                    {hashTags[slotIdx]}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 px-0.5">
+                  <span className={`font-journal-display text-sm font-bold truncate ${strongText}`}>
+                    {photo ? photo.title || '甜蜜纪念碎片 ✨' : '待贴入的拍立得角落'}
+                  </span>
+                  <span
+                    className={`text-[10px] px-1.5 py-0.5 rounded border shrink-0 tabular-nums ${
+                      isDark
+                        ? 'bg-white/10 border-pink-200/20 text-pink-200'
+                        : 'bg-[#FFF2F6] border-[#FBD2DE] text-[#9A7080]'
+                    }`}
+                  >
+                    {photo ? photo.takenDate : '待记录'}
+                  </span>
+                </div>
+                <p className={`text-xs px-0.5 mt-1 line-clamp-2 leading-relaxed ${mutedText}`}>
+                  {photo
+                    ? photo.location
+                      ? `${photo.location} · 由 ${data.users[photo.author].name} 收入剪贴手账`
+                      : `由 ${data.users[photo.author].name} 贴入双人拍立得剪贴手账`
+                    : '点击打开拍立得胶卷馆，上传合影自动装裱进手账贴画 ✨'}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      </section>
     );
   };
 
@@ -786,6 +982,17 @@ export default function App() {
       </div>
       {liquidBgEnabled && !showSplash && <LiquidSakuraBackground isDark={isDark} />}
 
+      {/* 桌面端外围手绘手账小涂鸦 */}
+      <div className="hidden xl:block fixed top-14 left-8 text-[#EAA1B8]/65 text-lg pointer-events-none select-none z-0">
+        ✿
+      </div>
+      <div className="hidden xl:block fixed top-36 right-10 text-[#F5BE9E]/70 text-base pointer-events-none select-none z-0">
+        ⋆ ˚｡⋆ ୨♡୧
+      </div>
+      <div className="hidden xl:block fixed bottom-28 right-10 text-[#F5BE9E]/65 text-base pointer-events-none select-none z-0">
+        ✦ ₊˚
+      </div>
+
       {/* 底部轻量 Toast 提示 */}
       {actionToast && (
         <div className="fixed bottom-[calc(6rem+var(--safe-bottom))] sm:bottom-8 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full bg-slate-900/90 text-white text-xs font-medium shadow-lg backdrop-blur-md animate-fade-in whitespace-nowrap max-w-[90vw] truncate">
@@ -830,7 +1037,7 @@ export default function App() {
         <main className="relative z-10 max-w-[520px] mx-auto min-h-screen flex flex-col px-4 pt-[calc(1rem+var(--safe-top))] pb-[calc(7rem+var(--safe-bottom))]">
           <header className="flex items-center justify-between mb-4 px-1">
             <div className="min-w-0 flex-1 mr-2">
-              <h1 className={`text-xl font-bold tracking-tight ${strongText}`}>
+              <h1 className={`font-journal-display text-xl font-bold tracking-tight ${strongText}`}>
                 你好，{data.user.name}
               </h1>
               <CoupleSloganTicker isDark={isDark} className="mt-0.5 max-w-[235px]" />
@@ -842,8 +1049,8 @@ export default function App() {
                 aria-label="切换浅色/深色主题"
                 className={`w-9 h-9 rounded-full flex items-center justify-center backdrop-blur-xl border active:scale-95 transition-transform ${
                   isDark
-                    ? 'bg-white/10 border-pink-200/15 text-pink-100'
-                    : 'bg-white/75 border-white text-rose-500 shadow-sm'
+                    ? 'journal-card-dark text-pink-100'
+                    : 'journal-card-light text-rose-500'
                 }`}
               >
                 {isDark ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
@@ -855,7 +1062,9 @@ export default function App() {
               >
                 <UserAvatar
                   user={data.user}
-                  className="w-10 h-10"
+                  className={`w-10 h-10 border-2 ${
+                    isDark ? 'border-pink-200/35' : 'border-[#FFFDF9]'
+                  }`}
                   textClassName="text-white font-bold text-sm"
                 />
               </button>
@@ -864,13 +1073,15 @@ export default function App() {
 
           {renderWidgets(false)}
 
-          {/* 移动端底部悬浮毛玻璃 Dock */}
+          {renderPolaroidSection()}
+
+          {/* 移动端底部悬浮奶油手账 Dock */}
           <nav className="fixed bottom-[calc(1rem+var(--safe-bottom))] inset-x-4 max-w-[488px] mx-auto z-20">
             <div
-              className={`px-3 py-2.5 rounded-[28px] backdrop-blur-2xl border flex items-center justify-around ${
+              className={`px-2.5 py-2 rounded-[28px] backdrop-blur-2xl border flex items-center justify-around ${
                 isDark
-                  ? 'bg-[#2B1524]/82 border-pink-200/18 shadow-2xl'
-                  : 'bg-white/78 border-white/90 shadow-[0_14px_34px_-8px_rgba(244,63,94,0.22)]'
+                  ? 'journal-card-dark shadow-2xl'
+                  : 'journal-card-light shadow-[0_14px_34px_-8px_rgba(154,66,102,0.28)]'
               }`}
             >
               {dockApps.map((app) => {
@@ -881,10 +1092,16 @@ export default function App() {
                     key={app.id}
                     type="button"
                     onClick={() => setActiveApp(app.id)}
-                    className="flex flex-col items-center gap-1 group active:scale-90 transition-transform"
+                    className={`flex flex-col items-center gap-1 px-2.5 py-1 rounded-2xl group active:scale-90 transition-all ${
+                      isActive
+                        ? isDark
+                          ? 'bg-rose-500/20'
+                          : 'bg-[#FFE8F0]/90'
+                        : ''
+                    }`}
                   >
                     <div
-                      className={`relative w-11 h-11 rounded-[15px] bg-gradient-to-br ${app.grad} text-white flex items-center justify-center shadow-md transition-transform group-hover:-translate-y-0.5 ${
+                      className={`relative w-10 h-10 rounded-[14px] bg-gradient-to-br ${app.grad} border ${app.iconColor} flex items-center justify-center shadow-xs transition-transform group-hover:-translate-y-0.5 ${
                         isActive ? 'ring-2 ring-rose-400 ring-offset-2 ring-offset-transparent' : ''
                       }`}
                     >
@@ -895,7 +1112,13 @@ export default function App() {
                         </span>
                       )}
                     </div>
-                    <span className={`text-[10px] font-medium ${mutedText}`}>{app.label}</span>
+                    <span
+                      className={`font-journal-display text-[10px] font-semibold ${
+                        isActive ? 'text-rose-500 dark:text-pink-200' : mutedText
+                      }`}
+                    >
+                      {app.label}
+                    </span>
                   </button>
                 );
               })}
@@ -905,25 +1128,31 @@ export default function App() {
           {/* 移动端 iOS 底部滑出圆角 Sheet */}
           {activeApp && (
             <div
-              onClick={() => setActiveApp(null)}
-              className="fixed inset-0 z-40 flex flex-col justify-end bg-black/25 backdrop-blur-[2px]"
+              onClick={closeAppModal}
+              className="fixed inset-0 z-40 flex flex-col justify-end bg-black/28 backdrop-blur-[2px]"
             >
               <div
                 onClick={(e) => e.stopPropagation()}
                 className={`h-[88vh] max-h-[calc(100dvh-var(--safe-top)-1rem)] w-full max-w-[520px] mx-auto rounded-t-[32px] flex flex-col overflow-hidden border-t shadow-2xl animate-sheet ${
-                  isDark ? 'bg-[#1F101A]/95 border-pink-200/15' : 'bg-[#FFF9FB]/95 border-white'
+                  isDark
+                    ? 'bg-[#281421]/96 border-pink-200/18'
+                    : 'bg-[#FFFBF6]/96 border-[#F4CEDB]'
                 } backdrop-blur-2xl`}
               >
-                <div className="pt-2.5 pb-2 px-5 flex flex-col items-center border-b border-rose-200/20">
+                <div
+                  className={`pt-2.5 pb-2.5 px-5 flex flex-col items-center border-b border-dashed ${
+                    isDark ? 'border-pink-200/15' : 'border-[#EFC3D3]'
+                  }`}
+                >
                   <div
-                    onClick={() => setActiveApp(null)}
+                    onClick={closeAppModal}
                     className="w-10 h-1 rounded-full bg-rose-300/60 mb-2.5 cursor-pointer"
                   />
                   <div className="w-full flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       {activeAppMeta && (
                         <div
-                          className={`w-7 h-7 rounded-lg bg-gradient-to-br ${activeAppMeta.grad} text-white flex items-center justify-center`}
+                          className={`w-7 h-7 rounded-lg bg-gradient-to-br ${activeAppMeta.grad} border ${activeAppMeta.iconColor} flex items-center justify-center`}
                         >
                           <activeAppMeta.icon className="w-4 h-4" />
                         </div>
@@ -934,7 +1163,7 @@ export default function App() {
                     </div>
                     <button
                       type="button"
-                      onClick={() => setActiveApp(null)}
+                      onClick={closeAppModal}
                       className={`w-7 h-7 rounded-full flex items-center justify-center active:scale-90 transition-transform ${
                         isDark ? 'bg-white/10 text-pink-100' : 'bg-rose-100/80 text-rose-600'
                       }`}
@@ -953,50 +1182,83 @@ export default function App() {
         </main>
       ) : (
         /* ================================================================== */
-        /* 视口 B: macOS 桌面端 (>= 768px)                                      */
+        /* 视口 B: macOS 桌面端 (>= 768px) — Variant 2 手作胶带手账布局           */
         /* ================================================================== */
-        <main className="relative z-10 max-w-6xl mx-auto px-5 pb-28 pt-4">
+        <main className="relative z-10 max-w-6xl mx-auto px-5 pb-28 pt-5">
           <header
-            className={`mb-6 px-5 py-2.5 rounded-2xl backdrop-blur-2xl border flex items-center justify-between text-xs ${
+            className={`mb-7 h-14 px-4 rounded-2xl backdrop-blur-md border flex items-center justify-between gap-3 text-xs relative ${
               isDark
-                ? 'bg-[#2A1523]/65 border-pink-200/15 text-pink-100'
-                : 'bg-white/65 border-white/85 text-slate-700 shadow-sm'
+                ? 'journal-card-dark text-pink-100'
+                : 'journal-card-light border-[#EED9CC] text-[#3D2430]'
             }`}
           >
-            <div className="flex items-center gap-3 min-w-0 flex-1 mr-3">
-              <span className="font-bold tracking-tight text-rose-500 flex items-center gap-1.5 shrink-0">
-                <Heart className="w-3.5 h-3.5 fill-rose-500" />
-                SakuraOS
-              </span>
+            <span className="washi-tape washi-sakura washi-dots">♥ DAILY SCRAPBOOK ♥</span>
+
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div
+                className={`flex items-center gap-1.5 shrink-0 px-3 py-1 rounded-xl border shadow-2xs ${
+                  isDark
+                    ? 'bg-rose-500/20 border-pink-300/25 text-pink-100'
+                    : 'bg-[#FFE4EC] border-[#F9C3D2] text-[#DE2B54]'
+                }`}
+              >
+                <Heart className="w-3.5 h-3.5 fill-current" />
+                <span className="font-journal-display font-bold tracking-tight text-sm">
+                  SakuraOS · 手账本
+                </span>
+              </div>
+
               {activeApp ? (
-                <span className="font-medium shrink-0">{activeAppMeta?.label}</span>
+                <span className="font-journal-display font-bold shrink-0 px-2">
+                  {activeAppMeta?.label}
+                </span>
               ) : (
-                <CoupleSloganTicker isDark={isDark} className="max-w-[360px]" />
+                <div
+                  className={`hidden md:flex items-center px-3 py-1 rounded-xl border border-dashed min-w-0 max-w-[340px] flex-1 ${
+                    isDark
+                      ? 'bg-[#22101B]/65 border-pink-200/20'
+                      : 'bg-[#FFF6F0] border-[#F3CDB8]'
+                  }`}
+                >
+                  <CoupleSloganTicker isDark={isDark} className="w-full" />
+                </div>
               )}
-              <span className={`hidden xl:inline shrink-0 ${mutedText}`}>
-                Cloudflare Workers · D1 · R2
-              </span>
             </div>
-            <div className="flex items-center gap-3.5 shrink-0">
-              <span className="flex items-center gap-1 text-emerald-500 font-medium">
+
+            <div className="flex items-center gap-2 shrink-0">
+              <span
+                className={`hidden lg:flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold ${
+                  isDark
+                    ? 'bg-emerald-500/15 border-emerald-400/25 text-emerald-200'
+                    : 'bg-[#EAF7EE] border-[#C6E8D0] text-[#1E7743]'
+                }`}
+              >
                 <ShieldCheck className="w-3.5 h-3.5" />
-                双人白名单已验证
+                {data.users.A.name} &amp; {data.users.B.name} 专属手作空间
               </span>
+
               <button
                 type="button"
                 onClick={() => setIsDark((v) => !v)}
-                className={`px-2.5 py-1 rounded-full flex items-center gap-1 font-medium transition-all active:scale-95 ${
-                  isDark ? 'bg-white/10 text-pink-100' : 'bg-rose-50 text-rose-600'
+                className={`px-2.5 py-1 rounded-full flex items-center gap-1 font-semibold transition-all active:scale-95 border text-[11px] ${
+                  isDark
+                    ? 'bg-white/10 border-pink-200/18 text-pink-100'
+                    : 'bg-[#FFF5F8] border-[#FCD2DE] text-[#DE2B54]'
                 }`}
               >
-                {isDark ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
-                <span>{isDark ? '暗夜莓果' : '樱花浅色'}</span>
+                {isDark ? <Moon className="w-3.5 h-3.5" /> : <Palette className="w-3.5 h-3.5" />}
+                <span>{isDark ? '暗夜莓果' : '和纸粉 · 手账体'}</span>
               </button>
+
               <button
                 type="button"
                 onClick={() => setActiveApp('settings')}
                 title="查看身份与系统设置"
-                className="flex items-center gap-1.5 font-medium hover:text-rose-500 transition-colors"
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border font-bold transition-colors ${
+                  isDark
+                    ? 'bg-white/8 border-pink-200/18 text-pink-50 hover:border-pink-300/40'
+                    : 'bg-[#F6EDE4] border-[#E8D4C4] text-[#3D2430] hover:border-[#DE2B54]/40'
+                }`}
               >
                 <UserAvatar
                   user={data.user}
@@ -1005,68 +1267,110 @@ export default function App() {
                 />
                 <span>{data.user.name}</span>
               </button>
-              <span className="tabular-nums font-medium">{nowTime}</span>
+
+              <div
+                className={`hidden xl:flex items-center gap-1 px-2.5 py-1 rounded-xl border border-dashed tabular-nums font-bold ${
+                  isDark
+                    ? 'bg-[#22101B]/65 border-pink-200/18 text-pink-100'
+                    : 'bg-[#FFF9F2] border-[#EDD5C5] text-[#3D2430]'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5 text-[#8C6070] dark:text-pink-200/70" />
+                <span>{nowTime}</span>
+              </div>
             </div>
           </header>
 
           {renderWidgets(true)}
 
-          <div className="mt-6 grid grid-cols-5 gap-4">
-            {dockApps.map((app) => {
-              const Icon = app.icon;
-              return (
-                <button
-                  key={app.id}
-                  type="button"
-                  onClick={() => setActiveApp(app.id)}
-                  className={`${glassCard} backdrop-blur-xl border rounded-[22px] p-4 flex items-center gap-3.5 text-left hover:-translate-y-0.5 active:scale-[0.98] transition-all`}
-                >
-                  <div
-                    className={`w-12 h-12 rounded-[16px] bg-gradient-to-br ${app.grad} text-white flex items-center justify-center shadow-md shrink-0 relative`}
+          {/* Section 3: 奶油手账百宝箱（5 张居中垂直手账卡 + 真实数据统计） */}
+          <section className="mt-7 flex flex-col gap-3">
+            <div className="flex items-center justify-between px-1">
+              <div className="flex items-center gap-1.5">
+                <Package className="w-4 h-4 text-[#DE2B54]" />
+                <h2 className={`font-journal-display text-[17px] font-bold ${strongText}`}>
+                  奶油手账百宝箱
+                </h2>
+              </div>
+              <span
+                className={`text-xs px-2.5 py-0.5 rounded-full border border-dashed font-medium ${
+                  isDark
+                    ? 'bg-white/8 border-pink-200/20 text-pink-200'
+                    : 'bg-[#FFF2F6] border-[#F7C6D5] text-[#7A4E5A]'
+                }`}
+              >
+                ✿ 甜蜜日常五大篇章
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 pt-1">
+              {dockApps.map((app) => {
+                const Icon = app.icon;
+                return (
+                  <button
+                    key={app.id}
+                    type="button"
+                    onClick={() => setActiveApp(app.id)}
+                    className={`${glassCard} backdrop-blur-xl border rounded-2xl p-4 flex flex-col items-center text-center hover:-translate-y-1 active:scale-[0.98] transition-all relative overflow-visible group`}
                   >
-                    <Icon className="w-6 h-6" />
-                    {app.badge > 0 && (
-                      <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center border-2 border-white">
-                        {app.badge}
-                      </span>
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <div className={`text-sm font-bold truncate ${strongText}`}>{app.label}</div>
-                    <div className={`text-[11px] truncate ${mutedText}`}>点击打开应用</div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+                    <span
+                      className={`washi-tape ${app.tapeCls} !w-14 !h-3 !px-0 !-top-1.5`}
+                      aria-hidden="true"
+                    />
+                    <div
+                      className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${app.grad} border ${app.iconColor} flex items-center justify-center shadow-xs mt-1 mb-2 group-hover:scale-105 transition-transform relative`}
+                    >
+                      <Icon className="w-7 h-7" />
+                    </div>
+                    <div className={`font-journal-display text-sm font-bold ${strongText}`}>
+                      {app.label}
+                    </div>
+                    <div className={`text-[11px] mt-0.5 ${mutedText}`}>{app.subtitle}</div>
+                    <span
+                      className={`mt-2.5 px-2 py-0.5 rounded-md border border-dashed text-[11px] font-bold tabular-nums ${app.pillCls}`}
+                    >
+                      {app.pillText}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Section 4: 拍立得手账手帖 · 近期闪光碎片 */}
+          {renderPolaroidSection()}
 
           {activeApp && (
             <div
-              onClick={() => setActiveApp(null)}
-              className="fixed inset-0 z-40 bg-black/20 backdrop-blur-[3px] flex items-center justify-center p-6"
+              onClick={closeAppModal}
+              className="fixed inset-0 z-40 bg-black/24 backdrop-blur-[3px] flex items-center justify-center p-6"
             >
               <div
                 onClick={(e) => e.stopPropagation()}
                 className={`w-full max-w-3xl max-h-[82vh] rounded-[28px] border shadow-2xl flex flex-col overflow-hidden animate-sheet backdrop-blur-2xl ${
-                  isDark ? 'bg-[#21111C]/92 border-pink-200/20' : 'bg-[#FFF9FB]/92 border-white'
+                  isDark
+                    ? 'bg-[#281421]/95 border-pink-200/20'
+                    : 'bg-[#FFFBF6]/95 border-[#F4CEDB]'
                 }`}
               >
                 <div
-                  className={`px-5 py-3.5 border-b flex items-center justify-between ${
-                    isDark ? 'border-pink-200/12 bg-white/5' : 'border-rose-100 bg-white/60'
+                  className={`px-5 py-3.5 border-b border-dashed flex items-center justify-between ${
+                    isDark ? 'border-pink-200/15 bg-white/5' : 'border-[#EFC3D3] bg-[#FFF4EC]/75'
                   }`}
                 >
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setActiveApp(null)}
+                      onClick={closeAppModal}
                       className="w-3.5 h-3.5 rounded-full bg-[#FF5F56] hover:brightness-90 transition"
                       title="关闭窗口"
                     />
                     <span className="w-3.5 h-3.5 rounded-full bg-[#FFBD2E]" />
                     <span className="w-3.5 h-3.5 rounded-full bg-[#27C93F]" />
                   </div>
-                  <div className={`text-sm font-bold flex items-center gap-2 ${strongText}`}>
+                  <div
+                    className={`font-journal-display text-sm font-bold flex items-center gap-2 ${strongText}`}
+                  >
                     {activeAppMeta && <activeAppMeta.icon className="w-4 h-4 text-rose-500" />}
                     {activeAppMeta?.label}
                   </div>
@@ -1080,15 +1384,19 @@ export default function App() {
             </div>
           )}
 
-          {/* 底部悬浮 macOS Dock */}
-          <nav className="fixed bottom-5 left-1/2 -translate-x-1/2 z-30">
+          {/* 底部悬浮紧凑手账胶囊 Dock（含右上角小胶带点缀） */}
+          <nav className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30">
             <div
-              className={`px-4 py-2.5 rounded-[26px] backdrop-blur-2xl border flex items-center gap-3.5 ${
+              className={`px-3 py-1.5 rounded-full backdrop-blur-xl border flex items-center gap-1.5 relative overflow-visible ${
                 isDark
-                  ? 'bg-[#2A1523]/80 border-pink-200/18 shadow-2xl'
-                  : 'bg-white/75 border-white/95 shadow-[0_18px_40px_-10px_rgba(244,63,94,0.24)]'
+                  ? 'journal-card-dark shadow-2xl'
+                  : 'journal-card-light border-[#EDD9CC] shadow-[0_8px_30px_rgba(61,36,48,0.14)]'
               }`}
             >
+              <span
+                className="washi-tape washi-peach washi-dots !left-auto !right-6 !translate-x-0 !w-16 !h-3 !px-0 !-top-1.5 !rotate-2"
+                aria-hidden="true"
+              />
               {dockApps.map((app) => {
                 const Icon = app.icon;
                 const isActive = activeApp === app.id;
@@ -1097,22 +1405,16 @@ export default function App() {
                     key={app.id}
                     type="button"
                     onClick={() => setActiveApp(app.id)}
-                    className="relative group flex flex-col items-center transition-transform hover:-translate-y-2 hover:scale-110 active:scale-95"
+                    className={`relative px-3.5 py-1.5 rounded-full flex items-center gap-1.5 font-journal-display text-xs font-bold transition-all active:scale-95 ${
+                      isActive
+                        ? 'bg-gradient-to-r from-[#DE2B54] to-[#E11D48] text-white shadow-xs'
+                        : isDark
+                          ? 'text-pink-200/80 hover:bg-white/10 hover:text-pink-100'
+                          : 'text-[#7A4E5A] hover:bg-[#FFF2F6] hover:text-[#DE2B54]'
+                    }`}
                   >
-                    <span className="absolute -top-8 px-2 py-0.5 rounded-md bg-slate-900/85 text-white text-[10px] opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">
-                      {app.label}
-                    </span>
-                    <div
-                      className={`relative w-12 h-12 rounded-[15px] bg-gradient-to-br ${app.grad} text-white flex items-center justify-center shadow-md`}
-                    >
-                      <Icon className="w-6 h-6" />
-                      {app.badge > 0 && (
-                        <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center border border-white">
-                          {app.badge}
-                        </span>
-                      )}
-                    </div>
-                    {isActive && <span className="w-1.5 h-1.5 rounded-full bg-rose-500 mt-1" />}
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="whitespace-nowrap">{app.label}</span>
                   </button>
                 );
               })}
