@@ -34,55 +34,61 @@ export function R2StorageWidget({
     const thumbPct = Math.min(100, (r2Usage.thumbBytes / limitBytes) * 100);
     const origPct = Math.min(100 - thumbPct, (r2Usage.originalPhotoBytes / limitBytes) * 100);
     const videoPct = Math.min(100 - thumbPct - origPct, (r2Usage.videoBytes / limitBytes) * 100);
-    return { totalBytes, totalGB, thumbPct, origPct, videoPct };
+    const usedPct = Math.min(100, (totalBytes / limitBytes) * 100);
+    const usedPctLabel =
+      totalBytes === 0
+        ? '0%'
+        : usedPct < 0.01
+          ? '<0.01%'
+          : usedPct < 1
+            ? `${usedPct.toFixed(2)}%`
+            : `${usedPct.toFixed(1)}%`;
+
+    return { totalBytes, totalGB, thumbPct, origPct, videoPct, usedPctLabel };
   }, [r2Usage]);
 
   return (
     <div
       className={`${isDesktopLayout ? 'col-span-5' : 'col-span-2'} ${glassCard} backdrop-blur-xl border rounded-[22px] p-4 flex flex-col justify-between`}
     >
-      <div className="flex items-center justify-between mb-2">
+      <div className="flex items-center justify-between mb-2 gap-2">
         <span className="text-xs font-semibold flex items-center gap-1.5">
           <HardDrive className="w-3.5 h-3.5 text-rose-500" />
           Cloudflare R2 空间
         </span>
         <span className={`text-xs font-semibold tabular-nums ${strongText}`}>
           {stats.totalGB} GB{' '}
-          <span className={`font-normal ${mutedText}`}>/ {r2Usage.limitGb.toFixed(1)} GB</span>
+          <span className={`font-normal ${mutedText}`}>
+            / {r2Usage.limitGb.toFixed(1)} GB ({stats.usedPctLabel})
+          </span>
         </span>
       </div>
 
       <div
-        className={`w-full h-3.5 rounded-full overflow-hidden flex gap-0.5 p-0.5 ${
+        className={`w-full h-3 rounded-full overflow-hidden flex ${
           isDark ? 'bg-white/10' : 'bg-slate-200/75'
         }`}
       >
-        {stats.totalBytes > 0 ? (
-          <>
-            {r2Usage.thumbBytes > 0 && (
-              <div
-                style={{ width: `${Math.max(4, stats.thumbPct)}%` }}
-                className="h-full rounded-l-full bg-pink-400 transition-all duration-500"
-                title="缩略图 WebP"
-              />
-            )}
-            {r2Usage.originalPhotoBytes > 0 && (
-              <div
-                style={{ width: `${Math.max(6, stats.origPct)}%` }}
-                className="h-full bg-rose-500 transition-all duration-500"
-                title="无损原图"
-              />
-            )}
-            {r2Usage.videoBytes > 0 && (
-              <div
-                style={{ width: `${Math.max(6, stats.videoPct)}%` }}
-                className="h-full rounded-r-full bg-purple-400 transition-all duration-500"
-                title="短视频"
-              />
-            )}
-          </>
-        ) : (
-          <div className="h-full w-2 rounded-full bg-rose-300/60" />
+        {r2Usage.thumbBytes > 0 && (
+          <div
+            style={{ width: `${stats.thumbPct}%` }}
+            className="h-full bg-pink-400 transition-all duration-500"
+            title={`缩略图 WebP：${formatByteLabel(r2Usage.thumbBytes)} (${stats.thumbPct.toFixed(2)}%)`}
+          />
+        )}
+        {r2Usage.originalPhotoBytes > 0 && (
+          <div
+            style={{ width: `${stats.origPct}%` }}
+            className="h-full bg-rose-500 transition-all duration-500"
+            title={`无损原图：${formatByteLabel(r2Usage.originalPhotoBytes)} (${stats.origPct.toFixed(2)}%)`}
+          />
+        )}
+        {r2Usage.videoBytes > 0 && (
+          <div
+            style={{ width: `${stats.videoPct}%` }}
+            className="h-full bg-purple-400 transition-all duration-500"
+            title={`短视频：${formatByteLabel(r2Usage.videoBytes)} (${stats.videoPct.toFixed(2)}%)`}
+          />
         )}
       </div>
 
