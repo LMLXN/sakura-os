@@ -1,4 +1,11 @@
-import type { AnniversaryConfig, BucketCategoryItem, PushConfig } from '../types';
+import type {
+  AnniversaryConfig,
+  BucketCategoryItem,
+  PushConfig,
+  UserAvatarEntry,
+  UserAvatarsConfig,
+  UserId
+} from '../types';
 
 export const DEFAULT_ANNIVERSARY: AnniversaryConfig = {
   startDateTime: '2025-04-18T20:00:00',
@@ -112,6 +119,54 @@ export async function setBucketCategories(
   categories: BucketCategoryItem[]
 ): Promise<void> {
   await setSettingJson(db, BUCKET_CATEGORIES_KEY, categories);
+}
+
+export const USER_AVATARS_KEY = 'user_avatars';
+
+function isValidAvatarEntry(raw: unknown): raw is UserAvatarEntry {
+  if (!raw || typeof raw !== 'object') return false;
+  const entry = raw as Partial<UserAvatarEntry>;
+  return (
+    typeof entry.key === 'string' &&
+    entry.key.trim().length > 0 &&
+    typeof entry.mimeType === 'string' &&
+    entry.mimeType.trim().length > 0 &&
+    typeof entry.updatedAt === 'number' &&
+    Number.isFinite(entry.updatedAt)
+  );
+}
+
+export async function getUserAvatarsConfig(db: D1Database): Promise<UserAvatarsConfig> {
+  const raw = await getSettingJson<Record<string, unknown>>(db, USER_AVATARS_KEY, {});
+  const config: UserAvatarsConfig = {};
+  if (raw && typeof raw === 'object') {
+    if (isValidAvatarEntry(raw.A)) {
+      config.A = {
+        key: raw.A.key.trim(),
+        mimeType: raw.A.mimeType.trim(),
+        updatedAt: raw.A.updatedAt
+      };
+    }
+    if (isValidAvatarEntry(raw.B)) {
+      config.B = {
+        key: raw.B.key.trim(),
+        mimeType: raw.B.mimeType.trim(),
+        updatedAt: raw.B.updatedAt
+      };
+    }
+  }
+  return config;
+}
+
+export async function setUserAvatarsConfig(
+  db: D1Database,
+  config: UserAvatarsConfig
+): Promise<void> {
+  await setSettingJson(db, USER_AVATARS_KEY, config);
+}
+
+export function buildAvatarUrl(userId: UserId, entry?: UserAvatarEntry | null): string | null {
+  return entry?.key ? `/api/settings/avatar/${userId}?v=${entry.updatedAt}` : null;
 }
 
 export async function getAnniversaryConfig(db: D1Database): Promise<AnniversaryConfig> {

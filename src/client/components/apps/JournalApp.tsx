@@ -4,6 +4,7 @@ import { apiFetch } from '../../lib/api';
 import { formatRelativeTime } from '../../lib/calendar';
 import { uploadPhotoToR2 } from '../../lib/mediaUpload';
 import { ErrorRetryCard, JournalSkeleton } from '../Skeletons';
+import { UserAvatar } from '../UserAvatar';
 import type { MomentItem, R2UsageSummary, UserId, UserProfile } from '../../types';
 
 interface PendingPhoto {
@@ -219,11 +220,11 @@ export function JournalApp({
             className="w-full flex items-center justify-between text-left group"
           >
             <div className="flex items-center gap-3">
-              <div
-                className={`w-9 h-9 rounded-full bg-gradient-to-br ${users[currentUser].avatarBg} text-white font-semibold text-sm flex items-center justify-center`}
-              >
-                {users[currentUser].initial}
-              </div>
+              <UserAvatar
+                user={users[currentUser]}
+                className="w-9 h-9"
+                textClassName="text-white font-semibold text-sm"
+              />
               <span className={`text-sm ${muted}`}>记下今天的小事、照片或心情…</span>
             </div>
             <span className="px-3.5 py-1.5 rounded-full bg-rose-500 text-white text-xs font-semibold group-active:scale-95 transition-transform">
@@ -350,11 +351,11 @@ export function JournalApp({
             <article key={m.id} className={`rounded-[22px] border p-4 space-y-3 ${cardStyle}`}>
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  <div
-                    className={`w-9 h-9 rounded-full bg-gradient-to-br ${user.avatarBg} text-white font-semibold text-sm flex items-center justify-center`}
-                  >
-                    {user.initial}
-                  </div>
+                  <UserAvatar
+                    user={user}
+                    className="w-9 h-9"
+                    textClassName="text-white font-semibold text-sm"
+                  />
                   <div>
                     <div className="text-sm font-bold">{user.name}</div>
                     <div className={`text-[11px] flex items-center gap-1.5 ${muted}`}>

@@ -1,7 +1,13 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppEnv } from '../types';
-import { getPushConfig, setSettingJson } from '../services/settingsStore';
+import type { AppEnv, UserId } from '../types';
+import {
+  buildAvatarUrl,
+  getPushConfig,
+  getUserAvatarsConfig,
+  setSettingJson,
+  setUserAvatarsConfig
+} from '../services/settingsStore';
 import { resolveNtfyTopic, sendWechatPush } from '../services/wechatPush';
 import { countUserDeviceTokens, isFcmConfigured, upsertDeviceToken } from '../services/fcmPush';
 
@@ -34,7 +40,130 @@ const fcmTokenSchema = z.object({
   deviceName: z.string().trim().max(80).optional()
 });
 
+const MAX_AVATAR_BYTES = 4 * 1024 * 1024;
+
+const AVATAR_MIME_TO_EXT: Record<string, string> = {
+  'image/webp': 'webp',
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'image/gif': 'gif',
+  'image/avif': 'avif'
+};
+
+function parseTargetUserId(raw: string): UserId | null {
+  return raw === 'A' || raw === 'B' ? raw : null;
+}
+
 export const settingsRoutes = new Hono<AppEnv>();
+
+// GET /api/settings/avatar/:userId - 读取指定用户自定义头像
+settingsRoutes.get('/avatar/:userId', async (c) => {
+  const targetId = parseTargetUserId(c.req.param('userId'));
+  if (!targetId) {
+    return c.json({ error: '无效的用户标识' }, 400);
+  }
+
+  const avatarsConfig = await getUserAvatarsConfig(c.env.DB);
+  const entry = avatarsConfig[targetId];
+  if (!entry) {
+    return c.json({ error: '尚未设置自定义头像' }, 404);
+  }
+
+  const obj = await c.env.MEDIA_BUCKET.get(entry.key);
+  if (!obj) {
+    return c.json({ error: '头像资源不存在' }, 404);
+  }
+
+  return new Response(obj.body, {
+    status: 200,
+    headers: {
+      'Content-Type': entry.mimeType || 'image/webp',
+      'Cache-Control': 'private, max-age=31536000, immutable'
+    }
+  });
+});
+
+// POST /api/settings/avatar/:userId - 上传或替换指定用户头像（存入 R2 与 app_settings）
+settingsRoutes.post('/avatar/:userId', async (c) => {
+  const targetId = parseTargetUserId(c.req.param('userId'));
+  if (!targetId) {
+    return c.json({ error: '无效的用户标识' }, 400);
+  }
+
+  const formData = await c.req.formData().catch(() => null);
+  const file = formData?.get('file');
+  if (!(file instanceof File) || file.size <= 0) {
+    return c.json({ error: '请选择要上传的头像图片' }, 400);
+  }
+  if (file.size > MAX_AVATAR_BYTES) {
+    return c.json({ error: '头像图片不能超过 4MB' }, 400);
+  }
+
+  const normalizedMime = file.type.toLowerCase().split(';')[0]?.trim() || '';
+  const ext = AVATAR_MIME_TO_EXT[normalizedMime];
+  if (!ext) {
+    return c.json({ error: '仅支持 WebP / JPG / PNG / GIF / AVIF 图片' }, 400);
+  }
+
+  const now = Date.now();
+  const key = `avatars/${targetId}-${now}.${ext}`;
+  const contentType = normalizedMime === 'image/jpg' ? 'image/jpeg' : normalizedMime;
+
+  await c.env.MEDIA_BUCKET.put(key, await file.arrayBuffer(), {
+    httpMetadata: { contentType }
+  });
+
+  const avatarsConfig = await getUserAvatarsConfig(c.env.DB);
+  const prevKey = avatarsConfig[targetId]?.key;
+  const nextEntry = { key, mimeType: contentType, updatedAt: now };
+  const nextConfig = {
+    ...avatarsConfig,
+    [targetId]: nextEntry
+  };
+
+  await setUserAvatarsConfig(c.env.DB, nextConfig);
+
+  if (prevKey && prevKey !== key) {
+    try {
+      await c.env.MEDIA_BUCKET.delete(prevKey);
+    } catch (err) {
+      console.error('[settings] failed to delete previous avatar:', err);
+    }
+  }
+
+  return c.json({
+    userId: targetId,
+    avatarUrl: buildAvatarUrl(targetId, nextEntry)
+  });
+});
+
+// DELETE /api/settings/avatar/:userId - 恢复指定用户默认头像
+settingsRoutes.delete('/avatar/:userId', async (c) => {
+  const targetId = parseTargetUserId(c.req.param('userId'));
+  if (!targetId) {
+    return c.json({ error: '无效的用户标识' }, 400);
+  }
+
+  const avatarsConfig = await getUserAvatarsConfig(c.env.DB);
+  const prevKey = avatarsConfig[targetId]?.key;
+  if (prevKey) {
+    try {
+      await c.env.MEDIA_BUCKET.delete(prevKey);
+    } catch (err) {
+      console.error('[settings] failed to delete avatar on reset:', err);
+    }
+  }
+
+  const nextConfig = { ...avatarsConfig };
+  delete nextConfig[targetId];
+  await setUserAvatarsConfig(c.env.DB, nextConfig);
+
+  return c.json({
+    userId: targetId,
+    avatarUrl: null
+  });
+});
 
 // PUT /api/settings/anniversary - 更新恋爱时钟与下一纪念日
 settingsRoutes.put('/anniversary', async (c) => {

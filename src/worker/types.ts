@@ -9,8 +9,17 @@ export interface AuthUser {
   initial: string;
   badge: string;
   avatarBg: string;
+  avatarUrl?: string | null;
   sessionExp?: number;
 }
+
+export interface UserAvatarEntry {
+  key: string;
+  mimeType: string;
+  updatedAt: number;
+}
+
+export type UserAvatarsConfig = Partial<Record<UserId, UserAvatarEntry>>;
 
 export interface AnniversaryConfig {
   startDateTime: string;
@@ -83,7 +92,12 @@ export type AppEnv = {
   Variables: AppVariables;
 };
 
-export function buildUserProfile(env: Env, id: UserId, sessionExp?: number): AuthUser {
+export function buildUserProfile(
+  env: Env,
+  id: UserId,
+  sessionExp?: number,
+  avatarUrl?: string | null
+): AuthUser {
   if (id === 'A') {
     const name = env.USER_A_NAME || '苇苇';
     return {
@@ -93,6 +107,7 @@ export function buildUserProfile(env: Env, id: UserId, sessionExp?: number): Aut
       initial: '🐰',
       badge: '🐰',
       avatarBg: 'from-rose-400 to-pink-500',
+      avatarUrl: avatarUrl ?? null,
       sessionExp
     };
   }
@@ -104,6 +119,7 @@ export function buildUserProfile(env: Env, id: UserId, sessionExp?: number): Aut
     initial: '🐶',
     badge: '🐶',
     avatarBg: 'from-fuchsia-400 to-rose-400',
+    avatarUrl: avatarUrl ?? null,
     sessionExp
   };
 }

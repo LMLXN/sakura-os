@@ -1,9 +1,11 @@
 import { Hono } from 'hono';
 import { type AppEnv, type UserId, buildUserProfile } from '../types';
 import {
+  buildAvatarUrl,
   getAnniversaryConfig,
   getPushConfig,
-  getR2UsageSummary
+  getR2UsageSummary,
+  getUserAvatarsConfig
 } from '../services/settingsStore';
 
 interface MoodRow {
@@ -55,6 +57,7 @@ bootstrapRoutes.get('/', async (c) => {
     anniversary,
     pushConfig,
     r2Usage,
+    avatarsConfig,
     moodsResult,
     whispersResult,
     whispersCountRow,
@@ -64,6 +67,7 @@ bootstrapRoutes.get('/', async (c) => {
     getAnniversaryConfig(db),
     getPushConfig(db),
     getR2UsageSummary(db, c.env.R2_LIMIT_GB),
+    getUserAvatarsConfig(db),
     db.prepare('SELECT user_id, emoji, label, updated_at FROM moods').all<MoodRow>(),
     db
       .prepare(
@@ -114,11 +118,21 @@ bootstrapRoutes.get('/', async (c) => {
     createdAt: row.created_at
   }));
 
-  const userA = buildUserProfile(c.env, 'A', user.id === 'A' ? user.sessionExp : undefined);
-  const userB = buildUserProfile(c.env, 'B', user.id === 'B' ? user.sessionExp : undefined);
+  const userA = buildUserProfile(
+    c.env,
+    'A',
+    user.id === 'A' ? user.sessionExp : undefined,
+    buildAvatarUrl('A', avatarsConfig.A)
+  );
+  const userB = buildUserProfile(
+    c.env,
+    'B',
+    user.id === 'B' ? user.sessionExp : undefined,
+    buildAvatarUrl('B', avatarsConfig.B)
+  );
 
   return c.json({
-    user,
+    user: user.id === 'A' ? userA : userB,
     partner: partnerId === 'A' ? userA : userB,
     users: { A: userA, B: userB },
     isDevMock,

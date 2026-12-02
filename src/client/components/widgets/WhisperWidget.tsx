@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Check, Heart, History, Lock, Mail, MailOpen, Pencil, Send, Undo2 } from 'lucide-react';
 import { formatRelativeTime } from '../../lib/calendar';
+import { UserAvatar } from '../UserAvatar';
 import type { UserId, UserProfile, WhisperItem } from '../../types';
 
 interface WhisperWidgetProps {
@@ -272,11 +273,11 @@ export function WhisperWidget({
                   >
                     <div className="flex items-center justify-between gap-2 mb-1">
                       <span className="flex items-center gap-1.5 font-semibold">
-                        <span
-                          className={`w-4 h-4 rounded-full bg-gradient-to-br ${u.avatarBg} text-[9px] text-white inline-flex items-center justify-center`}
-                        >
-                          {u.initial}
-                        </span>
+                        <UserAvatar
+                          user={u}
+                          className="w-4 h-4"
+                          textClassName="text-[9px] text-white"
+                        />
                         {u.name}
                       </span>
                       <span className={`text-[10px] tabular-nums ${mutedText}`}>
@@ -611,11 +612,11 @@ export function WhisperWidget({
 
             <div className="flex items-center justify-between gap-2 mt-3 pt-2.5 border-t border-rose-200/30">
               <div className={`flex items-center gap-1.5 text-[11px] min-w-0 ${mutedText}`}>
-                <span
-                  className={`w-5 h-5 rounded-full bg-gradient-to-br ${latestAuthor.avatarBg} text-[10px] text-white font-semibold inline-flex items-center justify-center shrink-0`}
-                >
-                  {latestAuthor.initial}
-                </span>
+                <UserAvatar
+                  user={latestAuthor}
+                  className="w-5 h-5"
+                  textClassName="text-[10px] text-white font-semibold"
+                />
                 <span className="font-medium truncate">{latestAuthor.name}</span>
                 <span>·</span>
                 <span className="tabular-nums shrink-0">

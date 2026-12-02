@@ -5,6 +5,8 @@ interface SakuraSplashProps {
   isDark: boolean;
   userAName: string;
   userBName: string;
+  avatarAUrl?: string | null;
+  avatarBUrl?: string | null;
   onDone: () => void;
 }
 
@@ -90,12 +92,24 @@ export function SakuraSplash({
   isDark,
   userAName,
   userBName,
+  avatarAUrl,
+  avatarBUrl,
   onDone
 }: SakuraSplashProps) {
   const [exiting, setExiting] = useState(false);
+  const [imgAFailed, setImgAFailed] = useState(false);
+  const [imgBFailed, setImgBFailed] = useState(false);
   const exitingRef = useRef(false);
   const holdTimerRef = useRef<number | null>(null);
   const exitTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setImgAFailed(false);
+  }, [avatarAUrl]);
+
+  useEffect(() => {
+    setImgBFailed(false);
+  }, [avatarBUrl]);
 
   const reducedMotion =
     typeof window !== 'undefined' &&
@@ -278,19 +292,37 @@ export function SakuraSplash({
           {/* 双人贴贴头像 */}
           <div className="relative flex items-center justify-center">
             <div
-              className={`w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-rose-400 to-pink-500 flex items-center justify-center text-3xl sm:text-4xl shadow-lg shadow-rose-500/30 border-[3px] animate-splash-buddy-left -mr-3 ${
+              className={`w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-rose-400 to-pink-500 overflow-hidden flex items-center justify-center text-3xl sm:text-4xl shadow-lg shadow-rose-500/30 border-[3px] animate-splash-buddy-left -mr-3 ${
                 isDark ? 'border-pink-200/40' : 'border-white/95'
               }`}
             >
-              <span aria-hidden="true">🐰</span>
+              {avatarAUrl && !imgAFailed ? (
+                <img
+                  src={avatarAUrl}
+                  alt={userAName}
+                  onError={() => setImgAFailed(true)}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <span aria-hidden="true">🐰</span>
+              )}
             </div>
 
             <div
-              className={`w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-fuchsia-400 to-rose-400 flex items-center justify-center text-3xl sm:text-4xl shadow-lg shadow-pink-500/30 border-[3px] animate-splash-buddy-right -ml-3 ${
+              className={`w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-fuchsia-400 to-rose-400 overflow-hidden flex items-center justify-center text-3xl sm:text-4xl shadow-lg shadow-pink-500/30 border-[3px] animate-splash-buddy-right -ml-3 ${
                 isDark ? 'border-pink-200/40' : 'border-white/95'
               }`}
             >
-              <span aria-hidden="true">🐶</span>
+              {avatarBUrl && !imgBFailed ? (
+                <img
+                  src={avatarBUrl}
+                  alt={userBName}
+                  onError={() => setImgBFailed(true)}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <span aria-hidden="true">🐶</span>
+              )}
             </div>
 
             {/* 中心汇合跳动爱心 */}

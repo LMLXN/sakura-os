@@ -9,6 +9,7 @@ export interface UserProfile {
   initial: string;
   badge: string;
   avatarBg: string;
+  avatarUrl?: string | null;
   sessionExp?: number;
 }
 

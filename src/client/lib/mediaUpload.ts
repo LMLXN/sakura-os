@@ -1,5 +1,5 @@
 import { ApiError, apiFetch } from './api';
-import type { GalleryItem, MediaVisibility, R2UsageSummary } from '../types';
+import type { GalleryItem, MediaVisibility, R2UsageSummary, UserId } from '../types';
 
 interface PresignResponse {
   mediaId: string;
@@ -427,4 +427,95 @@ export function uploadPhotoToR2(
   } = {}
 ): Promise<MediaUploadResult> {
   return uploadMediaToR2(file, options);
+}
+
+const AVATAR_FALLBACK_MIMES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'image/avif'
+]);
+
+/**
+ * 将用户选择图片居中裁剪为 512x512 WebP（不支持 WebP 编码时回退 JPEG），用于头像上传
+ */
+export async function prepareSquareAvatarBlob(
+  file: File,
+  size = 512,
+  quality = 0.88
+): Promise<{ blob: Blob; ext: string; mimeType: string }> {
+  try {
+    const bitmap = await createImageBitmap(file);
+    let canvas: HTMLCanvasElement | null = null;
+    try {
+      const side = Math.min(bitmap.width, bitmap.height);
+      const sx = Math.max(0, Math.floor((bitmap.width - side) / 2));
+      const sy = Math.max(0, Math.floor((bitmap.height - side) / 2));
+
+      canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        throw new Error('Canvas 不可用');
+      }
+
+      ctx.drawImage(bitmap, sx, sy, side, side, 0, 0, size, size);
+
+      const webpBlob = await new Promise<Blob | null>((resolve) =>
+        canvas!.toBlob((b) => resolve(b), 'image/webp', quality)
+      );
+      if (webpBlob && webpBlob.size > 0) {
+        return { blob: webpBlob, ext: 'webp', mimeType: 'image/webp' };
+      }
+
+      const jpegBlob = await new Promise<Blob | null>((resolve) =>
+        canvas!.toBlob((b) => resolve(b), 'image/jpeg', quality)
+      );
+      if (jpegBlob && jpegBlob.size > 0) {
+        return { blob: jpegBlob, ext: 'jpg', mimeType: 'image/jpeg' };
+      }
+    } finally {
+      bitmap.close();
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    }
+  } catch {
+    // 浏览器无法解码时若原图格式与体积满足条件，直接透传原图
+  }
+
+  const normalizedType = file.type.toLowerCase().split(';')[0]?.trim() || '';
+  if (file.size > 0 && file.size <= 4 * 1024 * 1024 && AVATAR_FALLBACK_MIMES.has(normalizedType)) {
+    const ext = MIME_TO_EXT[normalizedType] || 'jpg';
+    const mimeType = normalizedType === 'image/jpg' ? 'image/jpeg' : normalizedType;
+    return { blob: file, ext, mimeType };
+  }
+
+  throw new Error('暂不支持该图片格式，请选择 JPG / PNG / WebP 图片');
+}
+
+export async function uploadUserAvatar(
+  userId: UserId,
+  file: File
+): Promise<{ userId: UserId; avatarUrl: string }> {
+  const prepared = await prepareSquareAvatarBlob(file);
+  const form = new FormData();
+  form.append('file', prepared.blob, `avatar.${prepared.ext}`);
+
+  return apiFetch<{ userId: UserId; avatarUrl: string }>(`/api/settings/avatar/${userId}`, {
+    method: 'POST',
+    body: form
+  });
+}
+
+export async function resetUserAvatar(
+  userId: UserId
+): Promise<{ userId: UserId; avatarUrl: null }> {
+  return apiFetch<{ userId: UserId; avatarUrl: null }>(`/api/settings/avatar/${userId}`, {
+    method: 'DELETE'
+  });
 }

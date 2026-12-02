@@ -47,9 +47,34 @@ import { SettingsApp } from './components/apps/SettingsApp';
 import { DesktopSkeleton } from './components/Skeletons';
 import { IdentityGate } from './components/IdentityGate';
 import { SakuraSplash } from './components/SakuraSplash';
+import { UserAvatar } from './components/UserAvatar';
+import { resetUserAvatar, uploadUserAvatar } from './lib/mediaUpload';
 
 const THEME_STORAGE_KEY = 'sakuraos_theme';
 const SPLASH_SESSION_KEY = 'sakuraos_splash_shown';
+const AVATARS_CACHE_KEY = 'sakuraos_avatars_cache';
+
+function loadCachedAvatars(): { A: string | null; B: string | null } {
+  try {
+    const raw = localStorage.getItem(AVATARS_CACHE_KEY);
+    if (!raw) return { A: null, B: null };
+    const parsed = JSON.parse(raw) as { A?: unknown; B?: unknown };
+    return {
+      A: typeof parsed.A === 'string' ? parsed.A : null,
+      B: typeof parsed.B === 'string' ? parsed.B : null
+    };
+  } catch {
+    return { A: null, B: null };
+  }
+}
+
+function saveCachedAvatars(avatars: { A: string | null; B: string | null }) {
+  try {
+    localStorage.setItem(AVATARS_CACHE_KEY, JSON.stringify(avatars));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function shouldShowInitialSplash(): boolean {
   try {
@@ -80,6 +105,9 @@ export default function App() {
   const [bootError, setBootError] = useState<string | null>(null);
   const [isDark, setIsDark] = useState<boolean>(loadInitialDark);
   const [showSplash, setShowSplash] = useState<boolean>(shouldShowInitialSplash);
+  const [cachedAvatars, setCachedAvatars] = useState<{ A: string | null; B: string | null }>(
+    loadCachedAvatars
+  );
   const [activeApp, setActiveApp] = useState<AppId | null>(null);
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 768 : false
@@ -143,6 +171,12 @@ export default function App() {
         skipAuthHandler: true
       });
       setData(payload);
+      const nextAvatars = {
+        A: payload.users.A.avatarUrl ?? null,
+        B: payload.users.B.avatarUrl ?? null
+      };
+      setCachedAvatars(nextAvatars);
+      saveCachedAvatars(nextAvatars);
       setNeedsAuth(false);
     } catch (err) {
       if (err instanceof ApiError && (err.status === 401 || err.code === 'AUTH_REQUIRED')) {
@@ -521,6 +555,58 @@ export default function App() {
     setData((prev) => (prev ? { ...prev, momentsCount: count } : prev));
   }, []);
 
+  const applyAvatarUpdate = useCallback(
+    (targetId: UserId, avatarUrl: string | null) => {
+      setData((prev) => {
+        if (!prev) return prev;
+        const nextUsers = {
+          ...prev.users,
+          [targetId]: { ...prev.users[targetId], avatarUrl }
+        };
+        return {
+          ...prev,
+          users: nextUsers,
+          user: prev.user.id === targetId ? { ...prev.user, avatarUrl } : prev.user,
+          partner: prev.partner.id === targetId ? { ...prev.partner, avatarUrl } : prev.partner
+        };
+      });
+      setCachedAvatars((prev) => {
+        const next = { ...prev, [targetId]: avatarUrl };
+        saveCachedAvatars(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleUploadAvatar = useCallback(
+    async (targetId: UserId, file: File) => {
+      try {
+        const res = await uploadUserAvatar(targetId, file);
+        applyAvatarUpdate(targetId, res.avatarUrl);
+        showToast('头像已更新 ✨');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '头像上传失败');
+        throw err;
+      }
+    },
+    [applyAvatarUpdate, showToast]
+  );
+
+  const handleResetAvatar = useCallback(
+    async (targetId: UserId) => {
+      try {
+        await resetUserAvatar(targetId);
+        applyAvatarUpdate(targetId, null);
+        showToast('已恢复默认头像');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '恢复默认头像失败');
+        throw err;
+      }
+    },
+    [applyAvatarUpdate, showToast]
+  );
+
   const renderWidgets = (desktopLayout: boolean) => {
     if (!data) return null;
     return (
@@ -592,6 +678,7 @@ export default function App() {
         return (
           <SettingsApp
             user={data.user}
+            users={data.users}
             siteUrl={data.siteUrl}
             r2BucketName={data.r2BucketName}
             pushConfig={data.pushConfig}
@@ -599,6 +686,8 @@ export default function App() {
             onSavePushConfig={handleSavePushConfig}
             onTestPush={handleTestPush}
             onLogout={handleLogout}
+            onUploadAvatar={handleUploadAvatar}
+            onResetAvatar={handleResetAvatar}
           />
         );
       case 'gallery':
@@ -639,6 +728,8 @@ export default function App() {
           isDark={isDark}
           userAName={data?.users.A.name ?? '苇苇'}
           userBName={data?.users.B.name ?? 'LM'}
+          avatarAUrl={data?.users.A.avatarUrl ?? cachedAvatars.A}
+          avatarBUrl={data?.users.B.avatarUrl ?? cachedAvatars.B}
           onDone={() => setShowSplash(false)}
         />
       )}
@@ -729,9 +820,13 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActiveApp('settings')}
-                className={`w-10 h-10 rounded-full bg-gradient-to-br ${data.user.avatarBg} text-white font-bold text-sm shadow-md flex items-center justify-center active:scale-95 transition-transform`}
+                className="rounded-full shadow-md active:scale-95 transition-transform"
               >
-                {data.user.initial}
+                <UserAvatar
+                  user={data.user}
+                  className="w-10 h-10"
+                  textClassName="text-white font-bold text-sm"
+                />
               </button>
             </div>
           </header>
@@ -868,7 +963,11 @@ export default function App() {
                 title="查看身份与系统设置"
                 className="flex items-center gap-1.5 font-medium hover:text-rose-500 transition-colors"
               >
-                <span>{data.user.badge}</span>
+                <UserAvatar
+                  user={data.user}
+                  className="w-5 h-5"
+                  textClassName="text-[11px] text-white"
+                />
                 <span>{data.user.name}</span>
               </button>
               <span className="tabular-nums font-medium">{nowTime}</span>

@@ -1,5 +1,17 @@
-import { useEffect, useState } from 'react';
-import { BatteryCharging, Bell, Globe, LogOut, MessageCircle, ShieldCheck, Smartphone, Wifi } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  BatteryCharging,
+  Bell,
+  Camera,
+  Globe,
+  Loader2,
+  LogOut,
+  MessageCircle,
+  RotateCcw,
+  ShieldCheck,
+  Smartphone,
+  Wifi
+} from 'lucide-react';
 import { formatSessionRemaining } from '../../lib/calendar';
 import {
   getNativeBridge,
@@ -7,10 +19,12 @@ import {
   syncNativePushBridge,
   type NativePushConfigResponse
 } from '../../lib/nativeBridge';
-import type { PushChannel, PushConfig, PushPrefs, UserProfile } from '../../types';
+import { UserAvatar } from '../UserAvatar';
+import type { PushChannel, PushConfig, PushPrefs, UserId, UserProfile } from '../../types';
 
 interface SettingsAppProps {
   user: UserProfile;
+  users: Record<UserId, UserProfile>;
   siteUrl: string;
   r2BucketName: string;
   pushConfig: PushConfig;
@@ -18,6 +32,8 @@ interface SettingsAppProps {
   onSavePushConfig: (next: PushConfig) => Promise<void>;
   onTestPush: () => Promise<void>;
   onLogout: () => Promise<void>;
+  onUploadAvatar: (userId: UserId, file: File) => Promise<void>;
+  onResetAvatar: (userId: UserId) => Promise<void>;
 }
 
 const PREF_ROWS: Array<{ key: keyof PushPrefs; label: string; desc: string }> = [
@@ -30,16 +46,22 @@ const PREF_ROWS: Array<{ key: keyof PushPrefs; label: string; desc: string }> = 
 
 export function SettingsApp({
   user,
+  users,
   siteUrl,
   r2BucketName,
   pushConfig,
   isDark,
   onSavePushConfig,
   onTestPush,
-  onLogout
+  onLogout,
+  onUploadAvatar,
+  onResetAvatar
 }: SettingsAppProps) {
   const [testing, setTesting] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [busyAvatarId, setBusyAvatarId] = useState<UserId | null>(null);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingTargetRef = useRef<UserId>('A');
   const isNativeApp = isNativeAndroidApp();
   const [keepAliveEnabled, setKeepAliveEnabled] = useState<boolean>(() => {
     try {
@@ -147,6 +169,39 @@ export function SettingsApp({
     }
   };
 
+  const triggerAvatarPicker = (targetId: UserId) => {
+    if (busyAvatarId) return;
+    pendingTargetRef.current = targetId;
+    avatarInputRef.current?.click();
+  };
+
+  const handleAvatarFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const targetId = pendingTargetRef.current;
+    if (!file) {
+      if (avatarInputRef.current) avatarInputRef.current.value = '';
+      return;
+    }
+
+    setBusyAvatarId(targetId);
+    try {
+      await onUploadAvatar(targetId, file);
+    } finally {
+      setBusyAvatarId(null);
+      if (avatarInputRef.current) avatarInputRef.current.value = '';
+    }
+  };
+
+  const handleResetAvatarClick = async (targetId: UserId) => {
+    if (busyAvatarId) return;
+    setBusyAvatarId(targetId);
+    try {
+      await onResetAvatar(targetId);
+    } finally {
+      setBusyAvatarId(null);
+    }
+  };
+
   const displayHost = (() => {
     try {
       return siteUrl ? new URL(siteUrl).host : window.location.host;
@@ -162,6 +217,105 @@ export function SettingsApp({
 
   return (
     <div className="space-y-4">
+      <input
+        ref={avatarInputRef}
+        type="file"
+        accept="image/*"
+        onChange={(e) => void handleAvatarFileChange(e)}
+        className="hidden"
+      />
+
+      {/* 双人头像设置 */}
+      <div className={`rounded-[22px] border p-4 space-y-3 ${cardStyle}`}>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-xl bg-rose-500/15 text-rose-500 flex items-center justify-center">
+              <Camera className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold">双人头像设置</h3>
+              <p className={`text-[11px] ${muted}`}>支持自由上传切换两位成员头像，全站实时同步</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          {(['A', 'B'] as UserId[]).map((uid) => {
+            const target = users[uid];
+            const isBusy = busyAvatarId === uid;
+            const isSelf = user.id === uid;
+            return (
+              <div
+                key={uid}
+                className={`rounded-2xl border p-3.5 flex flex-col items-center text-center gap-2.5 ${
+                  isDark
+                    ? 'bg-black/25 border-pink-200/12'
+                    : 'bg-rose-50/55 border-rose-100'
+                }`}
+              >
+                <div className="relative">
+                  <UserAvatar
+                    user={target}
+                    className="w-16 h-16 border-2 border-white/85 shadow-md"
+                    textClassName="text-2xl"
+                  />
+                  <button
+                    type="button"
+                    disabled={busyAvatarId !== null}
+                    onClick={() => triggerAvatarPicker(uid)}
+                    className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-rose-500 text-white shadow flex items-center justify-center border-2 border-white active:scale-90 transition-transform disabled:opacity-60"
+                    title={`更换 ${target.name} 的头像`}
+                  >
+                    {isBusy ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Camera className="w-3 h-3" />
+                    )}
+                  </button>
+                </div>
+
+                <div className="min-w-0">
+                  <div className="text-xs font-bold flex items-center justify-center gap-1.5">
+                    <span className="truncate">{target.name}</span>
+                    {isSelf && (
+                      <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-rose-500/15 text-rose-500 font-semibold shrink-0">
+                        当前登录
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-center gap-1.5 w-full">
+                  <button
+                    type="button"
+                    disabled={busyAvatarId !== null}
+                    onClick={() => triggerAvatarPicker(uid)}
+                    className="px-3 py-1 rounded-full bg-rose-500 text-white text-[11px] font-semibold active:scale-95 transition-transform disabled:opacity-60"
+                  >
+                    {isBusy ? '上传中…' : '更换头像'}
+                  </button>
+                  {target.avatarUrl && (
+                    <button
+                      type="button"
+                      disabled={busyAvatarId !== null}
+                      onClick={() => void handleResetAvatarClick(uid)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] border transition-colors disabled:opacity-50 ${
+                        isDark
+                          ? 'border-pink-200/20 text-pink-200/80 hover:bg-white/10'
+                          : 'border-rose-200 bg-white text-slate-600 hover:bg-rose-50'
+                      }`}
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>恢复默认</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
       {/* 身份识别与空间配置 */}
       <div className={`rounded-[22px] border p-4 space-y-3 ${cardStyle}`}>
         <div className="flex items-center justify-between">

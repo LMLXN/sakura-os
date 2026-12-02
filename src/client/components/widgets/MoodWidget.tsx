@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Sparkles, X } from 'lucide-react';
 import { formatRelativeTime } from '../../lib/calendar';
+import { UserAvatar } from '../UserAvatar';
 import type { MoodEntry, UserId, UserProfile } from '../../types';
 
 const MOOD_PRESETS = [
@@ -137,11 +138,11 @@ export function MoodWidget({
                 {isMe && (
                   <span className="absolute -inset-1 rounded-full bg-rose-400/35 animate-ping-slow" />
                 )}
-                <div
-                  className={`relative w-10 h-10 rounded-full bg-gradient-to-br ${user.avatarBg} text-white font-semibold text-sm flex items-center justify-center shadow-sm`}
-                >
-                  {user.initial}
-                </div>
+                <UserAvatar
+                  user={user}
+                  className="relative w-10 h-10 shadow-sm"
+                  textClassName="text-white font-semibold text-sm"
+                />
                 <span
                   className={`absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full flex items-center justify-center text-[10px] shadow ${
                     isDark ? 'bg-[#2A1523]' : 'bg-white'
