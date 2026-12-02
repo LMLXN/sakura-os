@@ -10,6 +10,7 @@ import {
   RotateCcw,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Wifi
 } from 'lucide-react';
 import { formatSessionRemaining } from '../../lib/calendar';
@@ -29,6 +30,8 @@ interface SettingsAppProps {
   r2BucketName: string;
   pushConfig: PushConfig;
   isDark: boolean;
+  liquidBgEnabled: boolean;
+  onToggleLiquidBg: () => void;
   onSavePushConfig: (next: PushConfig) => Promise<void>;
   onTestPush: () => Promise<void>;
   onLogout: () => Promise<void>;
@@ -51,6 +54,8 @@ export function SettingsApp({
   r2BucketName,
   pushConfig,
   isDark,
+  liquidBgEnabled,
+  onToggleLiquidBg,
   onSavePushConfig,
   onTestPush,
   onLogout,
@@ -313,6 +318,38 @@ export function SettingsApp({
               </div>
             );
           })}
+        </div>
+      </div>
+
+      {/* 外观与动态背景 */}
+      <div className={`rounded-[22px] border p-4 space-y-3 ${cardStyle}`}>
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-pink-500/15 text-rose-500 flex items-center justify-center shrink-0">
+              <Sparkles className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold">粉色液态流光与星尘背景</h3>
+              <p className={`text-[11px] leading-snug mt-0.5 ${muted}`}>
+                手机随翻转流动、电脑随鼠标搅动、轻点泛起水波（切后台自动暂停省电）
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={liquidBgEnabled}
+            onClick={onToggleLiquidBg}
+            className={`w-11 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
+              liquidBgEnabled ? 'bg-rose-500' : isDark ? 'bg-white/15' : 'bg-slate-200'
+            }`}
+          >
+            <span
+              className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                liquidBgEnabled ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
         </div>
       </div>
 

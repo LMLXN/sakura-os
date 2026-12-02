@@ -47,10 +47,12 @@ import { SettingsApp } from './components/apps/SettingsApp';
 import { DesktopSkeleton } from './components/Skeletons';
 import { IdentityGate } from './components/IdentityGate';
 import { SakuraSplash } from './components/SakuraSplash';
+import { LiquidSakuraBackground } from './components/LiquidSakuraBackground';
 import { UserAvatar } from './components/UserAvatar';
 import { resetUserAvatar, uploadUserAvatar } from './lib/mediaUpload';
 
 const THEME_STORAGE_KEY = 'sakuraos_theme';
+const LIQUID_BG_STORAGE_KEY = 'sakuraos_liquid_bg';
 const SPLASH_SESSION_KEY = 'sakuraos_splash_shown';
 const AVATARS_CACHE_KEY = 'sakuraos_avatars_cache';
 
@@ -99,11 +101,20 @@ function loadInitialDark(): boolean {
   return false;
 }
 
+function loadInitialLiquidBg(): boolean {
+  try {
+    return localStorage.getItem(LIQUID_BG_STORAGE_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+}
+
 export default function App() {
   const [data, setData] = useState<BootstrapPayload | null>(null);
   const [needsAuth, setNeedsAuth] = useState<boolean>(false);
   const [bootError, setBootError] = useState<string | null>(null);
   const [isDark, setIsDark] = useState<boolean>(loadInitialDark);
+  const [liquidBgEnabled, setLiquidBgEnabled] = useState<boolean>(loadInitialLiquidBg);
   const [showSplash, setShowSplash] = useState<boolean>(shouldShowInitialSplash);
   const [cachedAvatars, setCachedAvatars] = useState<{ A: string | null; B: string | null }>(
     loadCachedAvatars
@@ -138,6 +149,14 @@ export default function App() {
     }
     syncStatusBarTheme(isDark);
   }, [isDark]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LIQUID_BG_STORAGE_KEY, liquidBgEnabled ? 'on' : 'off');
+    } catch {
+      // ignore storage errors
+    }
+  }, [liquidBgEnabled]);
 
   // 注册 401 / 未验证身份回调：直接切换回邮箱/用户名识别界面
   useEffect(() => {
@@ -683,6 +702,8 @@ export default function App() {
             r2BucketName={data.r2BucketName}
             pushConfig={data.pushConfig}
             isDark={isDark}
+            liquidBgEnabled={liquidBgEnabled}
+            onToggleLiquidBg={() => setLiquidBgEnabled((v) => !v)}
             onSavePushConfig={handleSavePushConfig}
             onTestPush={handleTestPush}
             onLogout={handleLogout}
@@ -734,23 +755,27 @@ export default function App() {
         />
       )}
 
-      {/* 动态流体弥散渐变壁纸 */}
-      <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
-        {isDark ? (
-          <>
-            <div className="absolute -top-24 -left-24 w-[460px] h-[460px] rounded-full bg-rose-900/38 blur-[110px] animate-orb" />
-            <div className="absolute top-1/3 -right-20 w-[420px] h-[420px] rounded-full bg-fuchsia-900/30 blur-[120px] animate-orb-delay" />
-            <div className="absolute -bottom-24 left-1/3 w-[500px] h-[380px] rounded-full bg-pink-950/55 blur-[110px]" />
-          </>
-        ) : (
-          <>
-            <div className="absolute inset-0 bg-gradient-to-br from-[#FFF9FB] via-[#FCE7F3]/75 to-[#FFE4E6]/85" />
-            <div className="absolute -top-20 -left-16 w-[440px] h-[440px] rounded-full bg-[#FBCFE8]/55 blur-[100px] animate-orb" />
-            <div className="absolute top-1/4 -right-24 w-[420px] h-[420px] rounded-full bg-[#F5D0FE]/45 blur-[110px] animate-orb-delay" />
-            <div className="absolute -bottom-24 left-1/4 w-[480px] h-[360px] rounded-full bg-[#FFE4E6]/90 blur-[100px]" />
-          </>
-        )}
-      </div>
+      {/* 动态液态流光与星尘水波背景 / 轻量静态渐变降级 */}
+      {liquidBgEnabled ? (
+        <LiquidSakuraBackground isDark={isDark} />
+      ) : (
+        <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
+          {isDark ? (
+            <>
+              <div className="absolute -top-24 -left-24 w-[460px] h-[460px] rounded-full bg-rose-900/38 blur-[110px] animate-orb" />
+              <div className="absolute top-1/3 -right-20 w-[420px] h-[420px] rounded-full bg-fuchsia-900/30 blur-[120px] animate-orb-delay" />
+              <div className="absolute -bottom-24 left-1/3 w-[500px] h-[380px] rounded-full bg-pink-950/55 blur-[110px]" />
+            </>
+          ) : (
+            <>
+              <div className="absolute inset-0 bg-gradient-to-br from-[#FFF9FB] via-[#FCE7F3]/75 to-[#FFE4E6]/85" />
+              <div className="absolute -top-20 -left-16 w-[440px] h-[440px] rounded-full bg-[#FBCFE8]/55 blur-[100px] animate-orb" />
+              <div className="absolute top-1/4 -right-24 w-[420px] h-[420px] rounded-full bg-[#F5D0FE]/45 blur-[110px] animate-orb-delay" />
+              <div className="absolute -bottom-24 left-1/4 w-[480px] h-[360px] rounded-full bg-[#FFE4E6]/90 blur-[100px]" />
+            </>
+          )}
+        </div>
+      )}
 
       {/* 底部轻量 Toast 提示 */}
       {actionToast && (
