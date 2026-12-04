@@ -327,9 +327,9 @@ export function SettingsApp({
               <Sparkles className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm font-bold">粉色液态流沙与闪片背景</h3>
+              <h3 className="text-sm font-bold">珠光液态流沙画背景</h3>
               <p className={`text-[11px] leading-snug mt-0.5 ${muted}`}>
-                手机随翻转粘稠流动、点缀柔和闪片、电脑随鼠标搅动、轻点泛起水波（切后台自动暂停省电）
+                樱粉暖砂珠光液面流动、微米星砂细闪、指尖划过与轻点荡开自然水波纹（切后台自动暂停省电）
               </p>
             </div>
           </div>

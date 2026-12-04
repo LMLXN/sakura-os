@@ -4,185 +4,209 @@ interface LiquidSakuraBackgroundProps {
   isDark: boolean;
 }
 
-interface Ripple {
-  x: number;
-  y: number;
-  bornAt: number;
-  maxRadius: number;
+interface PearlPalette {
+  c1: readonly [number, number, number];
+  c2: readonly [number, number, number];
+  c3: readonly [number, number, number];
+  c4: readonly [number, number, number];
+  hi: readonly [number, number, number];
+  sheenMix: number;
+  sparkGain: number;
+  waveShadowMix: number;
+  waveSpecGain: number;
 }
 
-interface TrailPoint {
-  x: number;
-  y: number;
-  bornAt: number;
-  strength: number;
-}
+// 默认浅色：樱粉暖砂珠光液态流沙画（基准配色）
+const LIGHT_PALETTE: PearlPalette = {
+  c1: [0.992, 0.945, 0.945],
+  c2: [0.965, 0.784, 0.835],
+  c3: [0.945, 0.737, 0.651],
+  c4: [0.780, 0.478, 0.553],
+  hi: [1.000, 0.976, 0.955],
+  sheenMix: 0.48,
+  sparkGain: 0.85,
+  waveShadowMix: 0.20,
+  waveSpecGain: 0.48
+};
 
-type ParticleKind = 'dust' | 'sequin';
+// 深色主题：深玫夜色香槟珠光（契合暗夜莓果卡片与粉金字体）
+const DARK_PALETTE: PearlPalette = {
+  c1: [0.090, 0.043, 0.075],
+  c2: [0.255, 0.114, 0.192],
+  c3: [0.435, 0.235, 0.245],
+  c4: [0.155, 0.070, 0.128],
+  hi: [0.985, 0.875, 0.865],
+  sheenMix: 0.26,
+  sparkGain: 0.62,
+  waveShadowMix: 0.16,
+  waveSpecGain: 0.56
+};
 
-interface ViscousParticle {
-  kind: ParticleKind;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  size: number;
-  phase: number;
-  twinkleSpeed: number;
-  flipPhase: number;
-  flipSpeed: number;
-  spinAngle: number;
-  spinSpeed: number;
-  depth: number;
-  toneIndex: number;
-  shapeIndex: number;
-  baseAlpha: number;
-}
-
-const MAX_TRAIL = 10;
-const MAX_RIPPLES = 6;
-const PARTICLE_TOTAL = 46;
-const DUST_COUNT = 24;
+const MAX_DPR = 1.5;
+const INITIAL_TIME = 2.4;
+const SIM_DT = 1 / 60;
+const WAVE_C2 = 0.42;
+const WAVE_DAMPING = 0.964;
+const WAVE_LONG_EDGE = 260;
 
 const VERTEX_SHADER = `
-attribute vec2 aPosition;
+attribute vec2 a_pos;
 void main() {
-  gl_Position = vec4(aPosition, 0.0, 1.0);
+  gl_Position = vec4(a_pos, 0.0, 1.0);
 }
 `;
 
 const FRAGMENT_SHADER = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
+#endif
 
-uniform vec2 uResolution;
-uniform float uTime;
-uniform float uDark;
-uniform vec2 uTilt;
-uniform vec2 uFlowOffset;
-uniform float uShake;
-uniform float uTrailCount;
-uniform vec3 uTrail[${MAX_TRAIL}];
-uniform float uRippleCount;
-uniform vec3 uRipples[${MAX_RIPPLES}];
+uniform vec2 u_res;
+uniform float u_dpr;
+uniform float u_time;
+uniform sampler2D u_waveTex;
+uniform vec3 u_c1;
+uniform vec3 u_c2;
+uniform vec3 u_c3;
+uniform vec3 u_c4;
+uniform vec3 u_hi;
+uniform float u_sheenMix;
+uniform float u_sparkGain;
+uniform float u_waveShadowMix;
+uniform float u_waveSpecGain;
 
+// 无 sin 哈希：在全屏高分屏与移动端 GPU 上避免大坐标精度条纹
 float hash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
 }
 
-float noise(vec2 p) {
+float vnoise(vec2 p) {
   vec2 i = floor(p);
   vec2 f = fract(p);
   vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
-    mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
+  float a = hash(i);
+  float b = hash(i + vec2(1.0, 0.0));
+  float c = hash(i + vec2(0.0, 1.0));
+  float d = hash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
-float fbm3(vec2 p) {
-  float value = 0.0;
-  float amp = 0.52;
-  mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-  for (int i = 0; i < 3; i++) {
-    value += amp * noise(p);
-    p = rot * p * 2.02 + vec2(1.7, 9.2);
-    amp *= 0.48;
+float fbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+  for (int i = 0; i < 5; i++) {
+    v += a * vnoise(p);
+    p = rot * p * 2.03 + vec2(1.7, 9.2);
+    a *= 0.5;
   }
-  return value;
+  return v;
 }
 
 void main() {
-  vec2 uv = gl_FragCoord.xy / uResolution.xy;
-  float aspect = uResolution.x / max(uResolution.y, 1.0);
-  vec2 p = (uv - 0.5) * vec2(aspect, 1.0);
+  float minDim = max(min(u_res.x, u_res.y), 1.0);
+  vec2 uv = gl_FragCoord.xy / u_res;
 
-  vec2 interactUv = vec2(0.0);
-  float rippleGlow = 0.0;
+  // 采样 2D 浅水波纹纹理（row 0 对应屏幕顶部，翻转 Y 对齐 WebGL 左下角原点）
+  vec2 waveUv = vec2(uv.x, 1.0 - uv.y);
+  vec3 waveSample = (texture2D(u_waveTex, waveUv).rgb * 255.0 - 128.0) / 127.0;
+  vec2 waveGrad = waveSample.xy;
+  float waveHeight = waveSample.z;
+  float slopeMag = length(waveGrad);
 
-  for (int i = 0; i < ${MAX_TRAIL}; i++) {
-    if (float(i) < uTrailCount) {
-      vec3 tp = uTrail[i];
-      vec2 tpNorm = (tp.xy - 0.5) * vec2(aspect, 1.0);
-      vec2 diff = p - tpNorm;
-      float d = length(diff);
-      float influence = exp(-d * 4.5) * tp.z;
-      vec2 swirl = vec2(-diff.y, diff.x) * 0.75 + diff * 0.3;
-      interactUv += swirl * influence * 0.34;
-    }
-  }
+  // 细腻水面折射偏移：透过微皱的液面看底层流动珠光粉砂
+  vec2 p = (gl_FragCoord.xy - 0.5 * u_res) / minDim + waveGrad * 0.095;
 
-  for (int i = 0; i < ${MAX_RIPPLES}; i++) {
-    if (float(i) < uRippleCount) {
-      vec3 rp = uRipples[i];
-      vec2 rpNorm = (rp.xy - 0.5) * vec2(aspect, 1.0);
-      vec2 diff = p - rpNorm;
-      float d = length(diff);
-      float progress = rp.z;
-      float radius = progress * 0.68;
-      float ring = exp(-pow((d - radius) * 28.0, 2.0)) * (1.0 - progress);
-      float innerRing = exp(-pow((d - radius * 0.62) * 34.0, 2.0)) * (1.0 - progress) * 0.55;
-      vec2 dir = diff / max(d, 0.001);
-      interactUv += dir * (ring + innerRing) * 0.042;
-      rippleGlow += (ring * 0.32 + innerRing * 0.18);
-    }
-  }
-
-  float t = uTime * 0.24;
-  float shakeAmt = clamp(uShake, 0.0, 0.8);
-  vec2 shakeSwirl = vec2(
-    sin(p.y * 3.4 + t * 2.6),
-    cos(p.x * 3.4 - t * 2.3)
-  ) * shakeAmt * 0.16;
-
-  vec2 baseCoord = p * 1.32 + uFlowOffset + uTilt * 0.22 + interactUv * 1.5;
+  // 持续柔美可见的双层 Domain Warping 珠光液面流动
+  float t = u_time * 0.52;
   vec2 q = vec2(
-    fbm3(baseCoord + t * 0.08 + shakeSwirl),
-    fbm3(baseCoord + vec2(4.6, 1.8) - t * 0.06 - shakeSwirl)
+    fbm(p * 1.9 + vec2(t * 0.68, t * 0.28)),
+    fbm(p * 1.9 + vec2(-t * 0.36, t * 0.58) + 3.1)
   );
   vec2 r = vec2(
-    fbm3(baseCoord + 1.85 * q + vec2(1.7, 8.4) + t * 0.09),
-    fbm3(baseCoord + 1.85 * q + vec2(7.8, 2.6) - t * 0.07)
+    fbm(p * 2.2 + 1.8 * q + vec2(1.7, 9.2) + t * 0.38),
+    fbm(p * 2.2 + 1.8 * q + vec2(8.3, 2.8) - t * 0.34)
   );
-  float f = fbm3(baseCoord + 1.45 * r);
+  float f = fbm(p * 2.1 + 1.7 * r + vec2(t * 0.14, -t * 0.10));
 
-  // Analytical satin silk highlight across thick viscous folds
-  vec2 flowVec = normalize(r - q + vec2(0.001));
-  vec2 lightDir = normalize(vec2(-0.5, 0.7) + uTilt * 0.45);
-  float directional = pow(max(0.0, dot(flowVec, lightDir)), 2.2);
-  float foldSheen = smoothstep(0.45, 0.92, f) * 0.35 + directional * 0.42;
+  // 珠光折光丝绸褶皱（随时间轻缓流转，并随水波起伏微漾）
+  float sheen = pow(sin(f * 8.5 + r.x * 4.2 + t * 0.85 + waveHeight * 0.75) * 0.5 + 0.5, 2.2);
 
-  // Light mode: darker muted dusty-rose / velvet sakura backdrop so frosted white UI pops cleanly
-  vec3 lightDeep = vec3(0.755, 0.545, 0.655);
-  vec3 lightMid = vec3(0.845, 0.655, 0.750);
-  vec3 lightWarm = vec3(0.895, 0.735, 0.805);
-  vec3 lightSheen = vec3(0.950, 0.845, 0.895);
+  vec3 col = mix(u_c1, u_c2, smoothstep(0.15, 0.75, f));
+  col = mix(col, u_c3, smoothstep(0.25, 0.85, r.x));
+  col = mix(col, u_c4, smoothstep(0.55, 0.95, length(q)) * 0.42);
 
-  vec3 lightCol = mix(lightDeep, lightMid, smoothstep(0.18, 0.64, f));
-  lightCol = mix(lightCol, lightWarm, smoothstep(0.32, 0.85, q.x) * 0.58);
-  lightCol = mix(lightCol, lightSheen, clamp(foldSheen * 0.52, 0.0, 0.65));
-  lightCol += vec3(0.96, 0.88, 0.92) * (rippleGlow * 0.14);
+  // 柔和薄层干涉珠光
+  vec3 irid = mix(u_hi, u_c2 * 0.55 + u_hi * 0.45, sin(r.y * 6.0 + t * 1.15) * 0.5 + 0.5);
+  col = mix(col, irid, sheen * u_sheenMix);
 
-  // Dark mode: deep velvet plum / wine-rose syrup
-  vec3 darkDeep = vec3(0.062, 0.025, 0.055);
-  vec3 darkMid = vec3(0.145, 0.052, 0.122);
-  vec3 darkWarm = vec3(0.245, 0.085, 0.190);
-  vec3 darkSheen = vec3(0.415, 0.185, 0.300);
+  // 清透柔和的水波面侧顶光照：薄透珠光高光线 + 含蓄暖玫瑰浅影，避免厚重凝胶感
+  vec3 wNorm = normalize(vec3(waveGrad * 1.40, 1.0));
+  vec3 lightDir = normalize(vec3(-0.42, 0.68, 0.60));
+  vec3 halfVec = normalize(lightDir + vec3(0.0, 0.0, 1.0));
+  float waveDiff = dot(wNorm, lightDir) - lightDir.z;
+  float waveActive = smoothstep(0.015, 0.18, slopeMag);
+  float waveSpec = pow(max(dot(wNorm, halfVec), 0.0), 26.0) * waveActive;
 
-  vec3 darkCol = mix(darkDeep, darkMid, smoothstep(0.18, 0.66, f));
-  darkCol = mix(darkCol, darkWarm, smoothstep(0.30, 0.86, q.x) * 0.62);
-  darkCol = mix(darkCol, darkSheen, clamp(foldSheen * 0.56, 0.0, 0.68));
-  darkCol += vec3(0.88, 0.52, 0.70) * (rippleGlow * 0.16);
+  vec3 troughTint = mix(u_c3, u_c4, 0.58);
+  col = mix(col, troughTint, clamp(-waveDiff * 0.46, 0.0, u_waveShadowMix));
+  col = mix(col, u_hi, clamp(max(waveDiff, 0.0) * 0.48 + waveSpec * u_waveSpecGain, 0.0, 0.36));
 
-  vec3 color = mix(lightCol, darkCol, uDark);
+  // 以 CSS 像素为基准计算微米星砂，保证 1x / 1.5x / 2x 屏与手机端颗粒尺寸一致
+  vec2 cssCoord = gl_FragCoord.xy / max(u_dpr, 0.5);
+  vec2 cell = floor(cssCoord * 0.65);
+  float sp = hash(cell);
+  float twinkle = sin(u_time * 3.4 + sp * 40.0 + f * 9.0 + waveHeight * 1.6) * 0.5 + 0.5;
+  float waveGlint = waveActive * (0.24 + waveSpec * 0.85);
+  float spark =
+    smoothstep(0.965, 0.999, sp) *
+    pow(twinkle, 3.0) *
+    (0.35 + 0.85 * sheen + waveGlint);
+  col += u_hi * spark * u_sparkGain;
 
-  // Soft depth vignette around screen edges
-  float vignette = 1.0 - dot(p * 0.5, p * 0.5) * 0.22;
-  color *= vignette;
+  // 细微底层纸砂噪点消除渐变色带
+  col += (hash(gl_FragCoord.xy) - 0.5) * 0.035;
 
-  gl_FragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
 `;
+
+interface GlResources {
+  gl: WebGLRenderingContext;
+  program: WebGLProgram;
+  buffer: WebGLBuffer;
+  waveTex: WebGLTexture;
+  posLoc: number;
+  resLoc: WebGLUniformLocation | null;
+  dprLoc: WebGLUniformLocation | null;
+  timeLoc: WebGLUniformLocation | null;
+  waveTexLoc: WebGLUniformLocation | null;
+  c1Loc: WebGLUniformLocation | null;
+  c2Loc: WebGLUniformLocation | null;
+  c3Loc: WebGLUniformLocation | null;
+  c4Loc: WebGLUniformLocation | null;
+  hiLoc: WebGLUniformLocation | null;
+  sheenMixLoc: WebGLUniformLocation | null;
+  sparkGainLoc: WebGLUniformLocation | null;
+  waveShadowMixLoc: WebGLUniformLocation | null;
+  waveSpecGainLoc: WebGLUniformLocation | null;
+}
+
+interface WaveSim {
+  w: number;
+  h: number;
+  prev: Float32Array;
+  curr: Float32Array;
+  next: Float32Array;
+  texData: Uint8Array;
+  active: boolean;
+  dirtyTex: boolean;
+  texAllocated: boolean;
+}
 
 function compileShader(gl: WebGLRenderingContext, type: number, source: string): WebGLShader | null {
   const shader = gl.createShader(type);
@@ -196,12 +220,35 @@ function compileShader(gl: WebGLRenderingContext, type: number, source: string):
   return shader;
 }
 
-function createProgram(gl: WebGLRenderingContext, vsSrc: string, fsSrc: string): WebGLProgram | null {
-  const vs = compileShader(gl, gl.VERTEX_SHADER, vsSrc);
-  const fs = compileShader(gl, gl.FRAGMENT_SHADER, fsSrc);
-  if (!vs || !fs) return null;
+function initGlResources(canvas: HTMLCanvasElement): GlResources | null {
+  let gl: WebGLRenderingContext | null = null;
+  try {
+    gl = canvas.getContext('webgl', {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      powerPreference: 'low-power'
+    });
+  } catch {
+    return null;
+  }
+  if (!gl || gl.isContextLost()) return null;
+
+  const vs = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
+  const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
+  if (!vs || !fs) {
+    if (vs) gl.deleteShader(vs);
+    if (fs) gl.deleteShader(fs);
+    return null;
+  }
+
   const program = gl.createProgram();
-  if (!program) return null;
+  if (!program) {
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    return null;
+  }
   gl.attachShader(program, vs);
   gl.attachShader(program, fs);
   gl.linkProgram(program);
@@ -211,655 +258,576 @@ function createProgram(gl: WebGLRenderingContext, vsSrc: string, fsSrc: string):
     gl.deleteProgram(program);
     return null;
   }
-  return program;
-}
 
-function createParticles(width: number, height: number): ViscousParticle[] {
-  const particles: ViscousParticle[] = [];
-  for (let i = 0; i < PARTICLE_TOTAL; i++) {
-    const kind: ParticleKind = i < DUST_COUNT ? 'dust' : 'sequin';
-    const size =
-      kind === 'dust'
-        ? 0.9 + Math.random() * 0.7
-        : 2.4 + Math.random() * 1.8;
-
-    particles.push({
-      kind,
-      x: Math.random() * width,
-      y: Math.random() * height,
-      vx: 0,
-      vy: 0,
-      size,
-      phase: Math.random() * Math.PI * 2,
-      twinkleSpeed: 0.65 + Math.random() * 1.15,
-      flipPhase: Math.random() * Math.PI * 2,
-      flipSpeed: 0.45 + Math.random() * 0.6,
-      spinAngle: Math.random() * Math.PI * 2,
-      spinSpeed: (Math.random() - 0.5) * 0.75,
-      depth: kind === 'dust' ? 0.45 + Math.random() * 0.55 : 0.75 + Math.random() * 0.75,
-      toneIndex: Math.floor(Math.random() * 4),
-      shapeIndex: Math.floor(Math.random() * 3),
-      baseAlpha: kind === 'dust' ? 0.16 + Math.random() * 0.24 : 0.16 + Math.random() * 0.16
-    });
+  const buffer = gl.createBuffer();
+  if (!buffer) {
+    gl.deleteProgram(program);
+    return null;
   }
-  return particles;
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferData(
+    gl.ARRAY_BUFFER,
+    new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
+    gl.STATIC_DRAW
+  );
+
+  const waveTex = gl.createTexture();
+  if (!waveTex) {
+    gl.deleteBuffer(buffer);
+    gl.deleteProgram(program);
+    return null;
+  }
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, waveTex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+  const posLoc = gl.getAttribLocation(program, 'a_pos');
+  if (posLoc < 0) {
+    gl.deleteTexture(waveTex);
+    gl.deleteBuffer(buffer);
+    gl.deleteProgram(program);
+    return null;
+  }
+
+  return {
+    gl,
+    program,
+    buffer,
+    waveTex,
+    posLoc,
+    resLoc: gl.getUniformLocation(program, 'u_res'),
+    dprLoc: gl.getUniformLocation(program, 'u_dpr'),
+    timeLoc: gl.getUniformLocation(program, 'u_time'),
+    waveTexLoc: gl.getUniformLocation(program, 'u_waveTex'),
+    c1Loc: gl.getUniformLocation(program, 'u_c1'),
+    c2Loc: gl.getUniformLocation(program, 'u_c2'),
+    c3Loc: gl.getUniformLocation(program, 'u_c3'),
+    c4Loc: gl.getUniformLocation(program, 'u_c4'),
+    hiLoc: gl.getUniformLocation(program, 'u_hi'),
+    sheenMixLoc: gl.getUniformLocation(program, 'u_sheenMix'),
+    sparkGainLoc: gl.getUniformLocation(program, 'u_sparkGain'),
+    waveShadowMixLoc: gl.getUniformLocation(program, 'u_waveShadowMix'),
+    waveSpecGainLoc: gl.getUniformLocation(program, 'u_waveSpecGain')
+  };
 }
 
 function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
 
+function lerpVec3(
+  out: Float32Array,
+  a: readonly [number, number, number],
+  b: readonly [number, number, number],
+  t: number
+): void {
+  out[0] = a[0] + (b[0] - a[0]) * t;
+  out[1] = a[1] + (b[1] - a[1]) * t;
+  out[2] = a[2] + (b[2] - a[2]) * t;
+}
+
+function computeWaveGridSize(cssW: number, cssH: number): [number, number] {
+  const aspect = cssW / Math.max(cssH, 1);
+  if (aspect >= 1) {
+    const w = WAVE_LONG_EDGE;
+    const h = clamp(Math.round(WAVE_LONG_EDGE / aspect), 96, WAVE_LONG_EDGE);
+    return [w, h];
+  }
+  const h = WAVE_LONG_EDGE;
+  const w = clamp(Math.round(WAVE_LONG_EDGE * aspect), 96, WAVE_LONG_EDGE);
+  return [w, h];
+}
+
+function createWaveSim(w: number, h: number): WaveSim {
+  const len = w * h;
+  const texData = new Uint8Array(len * 4);
+  for (let i = 0; i < len; i++) {
+    const o = i * 4;
+    texData[o] = 128;
+    texData[o + 1] = 128;
+    texData[o + 2] = 128;
+    texData[o + 3] = 255;
+  }
+  return {
+    w,
+    h,
+    prev: new Float32Array(len),
+    curr: new Float32Array(len),
+    next: new Float32Array(len),
+    texData,
+    active: false,
+    dirtyTex: true,
+    texAllocated: false
+  };
+}
+
+function stampWaveImpulse(
+  sim: WaveSim,
+  gx: number,
+  gy: number,
+  radius: number,
+  strength: number
+): void {
+  const { w, h, curr } = sim;
+  const rCeil = Math.ceil(radius * 2.2);
+  const inv2Sigma2 = 1 / (2 * radius * radius);
+  const minX = Math.max(2, Math.floor(gx - rCeil));
+  const maxX = Math.min(w - 3, Math.ceil(gx + rCeil));
+  const minY = Math.max(2, Math.floor(gy - rCeil));
+  const maxY = Math.min(h - 3, Math.ceil(gy + rCeil));
+
+  for (let y = minY; y <= maxY; y++) {
+    const dy = y - gy;
+    const dy2 = dy * dy;
+    const rowOffset = y * w;
+    for (let x = minX; x <= maxX; x++) {
+      const dx = x - gx;
+      const d2 = dx * dx + dy2;
+      const wgt = Math.exp(-d2 * inv2Sigma2);
+      if (wgt > 0.01) {
+        const idx = rowOffset + x;
+        curr[idx] = clamp(curr[idx] + strength * wgt, -1.6, 1.6);
+      }
+    }
+  }
+  sim.active = true;
+  sim.dirtyTex = true;
+}
+
+function stepWaveSim(sim: WaveSim): void {
+  if (!sim.active) return;
+  const { w, h, prev, curr, next } = sim;
+  const sponge = 6;
+  let maxAbs = 0;
+
+  for (let y = 1; y < h - 1; y++) {
+    const row = y * w;
+    const rowUp = row - w;
+    const rowDn = row + w;
+    const edgeY = Math.min(y, h - 1 - y);
+
+    for (let x = 1; x < w - 1; x++) {
+      const i = row + x;
+      const c = curr[i];
+      // 各向同性 9 点拉普拉斯算子：保证扩散水波与 V 形尾波在任意角度都平滑圆润
+      const lap =
+        (curr[i - 1] + curr[i + 1] + curr[rowUp + x] + curr[rowDn + x]) * 0.2 +
+        (curr[rowUp + x - 1] + curr[rowUp + x + 1] + curr[rowDn + x - 1] + curr[rowDn + x + 1]) * 0.05 -
+        c;
+
+      let damp = WAVE_DAMPING;
+      const edgeDist = Math.min(edgeY, Math.min(x, w - 1 - x));
+      if (edgeDist < sponge) {
+        damp *= 0.90 + 0.10 * (edgeDist / sponge);
+      }
+
+      const val = (2 * c - prev[i] + WAVE_C2 * lap) * damp;
+      next[i] = val;
+      const absV = val < 0 ? -val : val;
+      if (absV > maxAbs) maxAbs = absV;
+    }
+  }
+
+  // 轮换双缓冲（零内存分配）
+  sim.prev = curr;
+  sim.curr = next;
+  sim.next = prev;
+
+  if (maxAbs < 0.00045) {
+    sim.prev.fill(0);
+    sim.curr.fill(0);
+    sim.next.fill(0);
+    sim.active = false;
+  }
+  sim.dirtyTex = true;
+}
+
+function encodeWaveTexture(sim: WaveSim): void {
+  const { w, h, curr, texData } = sim;
+  if (!sim.active) {
+    const len = w * h;
+    for (let i = 0; i < len; i++) {
+      const o = i * 4;
+      texData[o] = 128;
+      texData[o + 1] = 128;
+      texData[o + 2] = 128;
+      texData[o + 3] = 255;
+    }
+    return;
+  }
+
+  const gradScale = 1.85;
+  const heightScale = 1.10;
+
+  for (let y = 1; y < h - 1; y++) {
+    const row = y * w;
+    const rowUp = row - w;
+    const rowDn = row + w;
+    for (let x = 1; x < w - 1; x++) {
+      const i = row + x;
+      // 屏幕坐标系 +x 向右、+y 向上：法线 nx = -dh/dx，ny = -dh/dy_up = curr[下] - curr[上]
+      const nx = clamp((curr[i - 1] - curr[i + 1]) * gradScale, -1, 1);
+      const ny = clamp((curr[rowDn + x] - curr[rowUp + x]) * gradScale, -1, 1);
+      const hz = clamp(curr[i] * heightScale, -1, 1);
+      const o = i * 4;
+      texData[o] = Math.round(128 + nx * 127);
+      texData[o + 1] = Math.round(128 + ny * 127);
+      texData[o + 2] = Math.round(128 + hz * 127);
+      texData[o + 3] = 255;
+    }
+  }
+}
+
 export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) {
-  const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const fxCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const isDarkRef = useRef(isDark);
   isDarkRef.current = isDark;
-  const [mounted, setMounted] = useState(false);
+  const [canvasReady, setCanvasReady] = useState(false);
 
   useEffect(() => {
-    const raf = requestAnimationFrame(() => setMounted(true));
-    return () => cancelAnimationFrame(raf);
-  }, []);
+    const canvas = canvasRef.current;
+    if (!canvas) return;
 
-  useEffect(() => {
-    const glCanvas = glCanvasRef.current;
-    const fxCanvas = fxCanvasRef.current;
-    if (!glCanvas || !fxCanvas) return;
+    let disposed = false;
+    let rafId = 0;
+    let res: GlResources | null = null;
+    let contextLost = false;
+    let isVisible = document.visibilityState !== 'hidden';
 
-    const fxCtx = fxCanvas.getContext('2d');
-    if (!fxCtx) return;
+    let cssWidth = Math.max(canvas.clientWidth || window.innerWidth || 1, 1);
+    let cssHeight = Math.max(canvas.clientHeight || window.innerHeight || 1, 1);
+    let effectiveDpr = 1;
 
-    const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const [initGridW, initGridH] = computeWaveGridSize(cssWidth, cssHeight);
+    let waveSim = createWaveSim(initGridW, initGridH);
 
-    let gl: WebGLRenderingContext | null = null;
-    let program: WebGLProgram | null = null;
-    try {
-      gl = glCanvas.getContext('webgl', {
-        alpha: false,
-        antialias: false,
-        depth: false,
-        stencil: false,
-        powerPreference: 'low-power'
-      });
-      if (gl) {
-        program = createProgram(gl, VERTEX_SHADER, FRAGMENT_SHADER);
-        if (program) {
-          gl.useProgram(program);
-          const buffer = gl.createBuffer();
-          gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-          gl.bufferData(
-            gl.ARRAY_BUFFER,
-            new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
-            gl.STATIC_DRAW
-          );
-          const posLoc = gl.getAttribLocation(program, 'aPosition');
-          gl.enableVertexAttribArray(posLoc);
-          gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
-        }
-      }
-    } catch {
-      gl = null;
-      program = null;
-    }
-
-    const uResolutionLoc = gl && program ? gl.getUniformLocation(program, 'uResolution') : null;
-    const uTimeLoc = gl && program ? gl.getUniformLocation(program, 'uTime') : null;
-    const uDarkLoc = gl && program ? gl.getUniformLocation(program, 'uDark') : null;
-    const uTiltLoc = gl && program ? gl.getUniformLocation(program, 'uTilt') : null;
-    const uFlowOffsetLoc = gl && program ? gl.getUniformLocation(program, 'uFlowOffset') : null;
-    const uShakeLoc = gl && program ? gl.getUniformLocation(program, 'uShake') : null;
-    const uTrailCountLoc = gl && program ? gl.getUniformLocation(program, 'uTrailCount') : null;
-    const uTrailLoc = gl && program ? gl.getUniformLocation(program, 'uTrail') : null;
-    const uRippleCountLoc = gl && program ? gl.getUniformLocation(program, 'uRippleCount') : null;
-    const uRipplesLoc = gl && program ? gl.getUniformLocation(program, 'uRipples') : null;
-
-    let width = window.innerWidth || 1;
-    let height = window.innerHeight || 1;
-    let glDpr = 0.65;
-    let fxDpr = 1;
-    const particles = createParticles(width, height);
-    let downgraded = false;
-
-    const resize = () => {
-      const prevW = width;
-      const prevH = height;
-      width = window.innerWidth || 1;
-      height = window.innerHeight || 1;
-
-      const dpr = window.devicePixelRatio || 1;
-      const isMobile =
-        width < 768 || (window.matchMedia?.('(pointer: coarse)').matches ?? false);
-
-      glDpr = downgraded
-        ? 0.48
-        : isMobile
-          ? Math.min(Math.min(dpr, 1.0) * 0.65, 0.72)
-          : Math.min(dpr * 0.75, 0.9);
-      fxDpr = Math.min(dpr, 1.5);
-
-      glCanvas.width = Math.max(1, Math.floor(width * glDpr));
-      glCanvas.height = Math.max(1, Math.floor(height * glDpr));
-      glCanvas.style.width = `${width}px`;
-      glCanvas.style.height = `${height}px`;
-      if (gl) {
-        gl.viewport(0, 0, glCanvas.width, glCanvas.height);
-      }
-
-      fxCanvas.width = Math.max(1, Math.floor(width * fxDpr));
-      fxCanvas.height = Math.max(1, Math.floor(height * fxDpr));
-      fxCanvas.style.width = `${width}px`;
-      fxCanvas.style.height = `${height}px`;
-      fxCtx.setTransform(fxDpr, 0, 0, fxDpr, 0, 0);
-
-      for (const s of particles) {
-        s.x = (s.x / Math.max(prevW, 1)) * width;
-        s.y = (s.y / Math.max(prevH, 1)) * height;
-      }
-    };
-    resize();
-
-    // Viscous physical tilt, inertia & shake state
-    let targetTiltX = 0;
-    let targetTiltY = 0;
-    let smoothTiltX = 0;
-    let smoothTiltY = 0;
-    let baseBeta: number | null = null;
-    let lastOrientationTs = 0;
-    let flowVelX = 0;
-    let flowVelY = 0;
-    let flowX = 0;
-    let flowY = 0;
-    let shakeEnergy = 0;
+    let elapsed = INITIAL_TIME;
+    let lastNow = performance.now();
+    let simAccum = 0;
     let darkBlend = isDarkRef.current ? 1 : 0;
 
-    let lastGravityX = 0;
-    let lastGravityY = 0;
-    let lastGravityZ = 0;
-    let hasGravitySample = false;
+    // 连续划水插值跟踪（每个活跃指针独立记录上一帧网格坐标，避免多点跳跃）
+    const activePointers = new Map<number, { gx: number; gy: number }>();
 
-    const ripples: Ripple[] = [];
-    const trails: TrailPoint[] = [];
-    let lastPointerX = 0.5;
-    let lastPointerY = 0.5;
-    let hasPointer = false;
-    let pointerStirX = 0;
-    let pointerStirY = 0;
+    const c1Buf = new Float32Array(3);
+    const c2Buf = new Float32Array(3);
+    const c3Buf = new Float32Array(3);
+    const c4Buf = new Float32Array(3);
+    const hiBuf = new Float32Array(3);
 
-    let gyroRequested = false;
-    const requestSensorPermissionsOnce = () => {
-      if (gyroRequested) return;
-      gyroRequested = true;
-
-      const DeviceOrient = window.DeviceOrientationEvent as
-        | (typeof DeviceOrientationEvent & { requestPermission?: () => Promise<string> })
-        | undefined;
-      if (DeviceOrient && typeof DeviceOrient.requestPermission === 'function') {
-        DeviceOrient.requestPermission().catch(() => {});
+    const disposeGl = () => {
+      if (!res) return;
+      if (!res.gl.isContextLost()) {
+        res.gl.deleteTexture(res.waveTex);
+        res.gl.deleteBuffer(res.buffer);
+        res.gl.deleteProgram(res.program);
       }
-
-      const DeviceMot = window.DeviceMotionEvent as
-        | (typeof DeviceMotionEvent & { requestPermission?: () => Promise<string> })
-        | undefined;
-      if (DeviceMot && typeof DeviceMot.requestPermission === 'function') {
-        DeviceMot.requestPermission().catch(() => {});
-      }
+      res = null;
     };
 
-    const handleDeviceOrientation = (ev: DeviceOrientationEvent) => {
-      if (ev.beta === null || ev.gamma === null) return;
-      lastOrientationTs = performance.now();
-
-      if (baseBeta === null) {
-        baseBeta = clamp(ev.beta, 20, 62);
-      }
-
-      // True physical roll without self-zeroing erosion
-      const rawGamma = clamp(ev.gamma / 24, -1.15, 1.15);
-      const rawBeta = clamp((ev.beta - (baseBeta ?? 42)) / 26, -1.15, 1.15);
-
-      const angle = window.screen?.orientation?.angle ?? 0;
-      let dx = rawGamma;
-      let dy = rawBeta;
-      if (angle === 90) {
-        dx = rawBeta;
-        dy = -rawGamma;
-      } else if (angle === -90 || angle === 270) {
-        dx = -rawBeta;
-        dy = rawGamma;
-      }
-
-      targetTiltX = clamp(dx, -1.15, 1.15);
-      targetTiltY = clamp(dy, -1.15, 1.15);
-    };
-
-    const handleDeviceMotion = (ev: DeviceMotionEvent) => {
-      const now = performance.now();
-
-      const acc = ev.acceleration;
-      if (acc && acc.x !== null && acc.y !== null && acc.z !== null) {
-        const mag = Math.hypot(acc.x, acc.y, acc.z);
-        if (mag > 6.0) {
-          shakeEnergy = Math.min(0.8, shakeEnergy + (mag - 6.0) * 0.045);
-        }
-      }
-
-      const grav = ev.accelerationIncludingGravity;
-      if (grav && grav.x !== null && grav.y !== null && grav.z !== null) {
-        if (hasGravitySample && (!acc || acc.x === null)) {
-          const delta = Math.hypot(
-            grav.x - lastGravityX,
-            grav.y - lastGravityY,
-            grav.z - lastGravityZ
-          );
-          if (delta > 6.0) {
-            shakeEnergy = Math.min(0.8, shakeEnergy + (delta - 6.0) * 0.04);
-          }
-        }
-        lastGravityX = grav.x;
-        lastGravityY = grav.y;
-        lastGravityZ = grav.z;
-        hasGravitySample = true;
-
-        if (now - lastOrientationTs > 350) {
-          const gx = clamp(-grav.x / 6.5, -1.15, 1.15);
-          const gy = clamp((grav.y - 4.5) / 6.5, -1.15, 1.15);
-          const angle = window.screen?.orientation?.angle ?? 0;
-          if (angle === 90) {
-            targetTiltX = gy;
-            targetTiltY = -gx;
-          } else if (angle === -90 || angle === 270) {
-            targetTiltX = -gy;
-            targetTiltY = gx;
-          } else {
-            targetTiltX = gx;
-            targetTiltY = gy;
-          }
-        }
-      }
-    };
-
-    const handlePointerMove = (ev: PointerEvent) => {
-      if (ev.pointerType !== 'mouse' && ev.pointerType !== 'pen') return;
-      const nx = ev.clientX / Math.max(width, 1);
-      const ny = 1 - ev.clientY / Math.max(height, 1);
-
-      if (hasPointer) {
-        const vx = nx - lastPointerX;
-        const vy = ny - lastPointerY;
-        const speed = Math.min(Math.hypot(vx, vy) * 20, 1.0);
-        if (speed > 0.015) {
-          trails.unshift({ x: nx, y: ny, bornAt: performance.now(), strength: speed });
-          if (trails.length > MAX_TRAIL) trails.pop();
-          pointerStirX += vx * 16;
-          pointerStirY += -vy * 16;
-        }
-      }
-      lastPointerX = nx;
-      lastPointerY = ny;
-      hasPointer = true;
-    };
-
-    const handlePointerDown = (ev: PointerEvent) => {
-      requestSensorPermissionsOnce();
-
-      const now = performance.now();
-      ripples.unshift({
-        x: ev.clientX / Math.max(width, 1),
-        y: ev.clientY / Math.max(height, 1),
-        bornAt: now,
-        maxRadius: Math.min(width, height) * 0.22 + 80
-      });
-      if (ripples.length > MAX_RIPPLES) ripples.pop();
-
-      if (ev.pointerType === 'touch') {
-        const nx = ev.clientX / Math.max(width, 1);
-        const ny = 1 - ev.clientY / Math.max(height, 1);
-        trails.unshift({ x: nx, y: ny, bornAt: now, strength: 0.65 });
-        if (trails.length > MAX_TRAIL) trails.pop();
-      }
-    };
-
-    window.addEventListener('resize', resize, { passive: true });
-    window.addEventListener('deviceorientation', handleDeviceOrientation, { passive: true });
-    window.addEventListener('devicemotion', handleDeviceMotion, { passive: true });
-    window.addEventListener('pointermove', handlePointerMove, { passive: true });
-    window.addEventListener('pointerdown', handlePointerDown, { passive: true });
-
-    let rafId = 0;
-    let isVisible = document.visibilityState !== 'hidden';
-    let lastTime = performance.now();
-    let elapsed = 0;
-    let fpsFrames = 0;
-    let fpsStart = performance.now();
-
-    const trailVecArray = new Float32Array(MAX_TRAIL * 3);
-    const rippleVecArray = new Float32Array(MAX_RIPPLES * 3);
-
-    const drawFallbackGradient = () => {
-      const dark = isDarkRef.current;
-      const grad = fxCtx.createLinearGradient(0, 0, width, height);
-      if (dark) {
-        grad.addColorStop(0, '#120710');
-        grad.addColorStop(0.5, '#1F0B1A');
-        grad.addColorStop(1, '#140811');
+    const uploadWaveTex = () => {
+      if (!res || contextLost || !waveSim.dirtyTex) return;
+      const { gl } = res;
+      if (gl.isContextLost()) return;
+      encodeWaveTexture(waveSim);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, res.waveTex);
+      if (!waveSim.texAllocated) {
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          gl.RGBA,
+          waveSim.w,
+          waveSim.h,
+          0,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          waveSim.texData
+        );
+        waveSim.texAllocated = true;
       } else {
-        grad.addColorStop(0, '#D9A9BF');
-        grad.addColorStop(0.5, '#E4B8CC');
-        grad.addColorStop(1, '#CFA0B7');
+        gl.texSubImage2D(
+          gl.TEXTURE_2D,
+          0,
+          0,
+          0,
+          waveSim.w,
+          waveSim.h,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          waveSim.texData
+        );
       }
-      fxCtx.fillStyle = grad;
-      fxCtx.fillRect(0, 0, width, height);
+      waveSim.dirtyTex = false;
+    };
+
+    const resize = () => {
+      const rect = canvas.getBoundingClientRect();
+      cssWidth = Math.max(rect.width || window.innerWidth || 1, 1);
+      cssHeight = Math.max(rect.height || window.innerHeight || 1, 1);
+      const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+      const w = Math.max(1, Math.floor(cssWidth * dpr));
+      const h = Math.max(1, Math.floor(cssHeight * dpr));
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      effectiveDpr = w / cssWidth;
+
+      const [nextGridW, nextGridH] = computeWaveGridSize(cssWidth, cssHeight);
+      if (nextGridW !== waveSim.w || nextGridH !== waveSim.h) {
+        waveSim = createWaveSim(nextGridW, nextGridH);
+        activePointers.clear();
+      }
+      if (res && !contextLost) {
+        res.gl.viewport(0, 0, w, h);
+      }
+    };
+
+    const drawFrame = () => {
+      if (!res || contextLost) return;
+      const { gl } = res;
+      if (gl.isContextLost()) return;
+
+      uploadWaveTex();
+
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.useProgram(res.program);
+      gl.bindBuffer(gl.ARRAY_BUFFER, res.buffer);
+      gl.enableVertexAttribArray(res.posLoc);
+      gl.vertexAttribPointer(res.posLoc, 2, gl.FLOAT, false, 0, 0);
+
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, res.waveTex);
+
+      lerpVec3(c1Buf, LIGHT_PALETTE.c1, DARK_PALETTE.c1, darkBlend);
+      lerpVec3(c2Buf, LIGHT_PALETTE.c2, DARK_PALETTE.c2, darkBlend);
+      lerpVec3(c3Buf, LIGHT_PALETTE.c3, DARK_PALETTE.c3, darkBlend);
+      lerpVec3(c4Buf, LIGHT_PALETTE.c4, DARK_PALETTE.c4, darkBlend);
+      lerpVec3(hiBuf, LIGHT_PALETTE.hi, DARK_PALETTE.hi, darkBlend);
+
+      const sheenMix =
+        LIGHT_PALETTE.sheenMix + (DARK_PALETTE.sheenMix - LIGHT_PALETTE.sheenMix) * darkBlend;
+      const sparkGain =
+        LIGHT_PALETTE.sparkGain + (DARK_PALETTE.sparkGain - LIGHT_PALETTE.sparkGain) * darkBlend;
+      const waveShadowMix =
+        LIGHT_PALETTE.waveShadowMix +
+        (DARK_PALETTE.waveShadowMix - LIGHT_PALETTE.waveShadowMix) * darkBlend;
+      const waveSpecGain =
+        LIGHT_PALETTE.waveSpecGain +
+        (DARK_PALETTE.waveSpecGain - LIGHT_PALETTE.waveSpecGain) * darkBlend;
+
+      gl.uniform2f(res.resLoc, canvas.width, canvas.height);
+      gl.uniform1f(res.dprLoc, effectiveDpr);
+      gl.uniform1f(res.timeLoc, elapsed);
+      gl.uniform1i(res.waveTexLoc, 0);
+      gl.uniform3fv(res.c1Loc, c1Buf);
+      gl.uniform3fv(res.c2Loc, c2Buf);
+      gl.uniform3fv(res.c3Loc, c3Buf);
+      gl.uniform3fv(res.c4Loc, c4Buf);
+      gl.uniform3fv(res.hiLoc, hiBuf);
+      gl.uniform1f(res.sheenMixLoc, sheenMix);
+      gl.uniform1f(res.sparkGainLoc, sparkGain);
+      gl.uniform1f(res.waveShadowMixLoc, waveShadowMix);
+      gl.uniform1f(res.waveSpecGainLoc, waveSpecGain);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+    };
+
+    const stopLoop = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
     };
 
     const step = (now: number) => {
-      if (!isVisible) return;
+      rafId = 0;
+      if (disposed || !isVisible || contextLost || !res) return;
 
-      const rawDt = (now - lastTime) / 1000;
-      const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
-      lastTime = now;
+      const dt = clamp((now - lastNow) / 1000, 0.001, 0.05);
+      lastNow = now;
+      elapsed += dt;
 
-      const motionScale = prefersReducedMotion ? 0.2 : 1;
-      elapsed += dt * motionScale;
-
-      // Viscous inertia: slow heavy syrup smoothing & momentum damping
-      const tiltLerp = Math.min(1, dt * 2.4);
-      smoothTiltX += (targetTiltX - smoothTiltX) * tiltLerp;
-      smoothTiltY += (targetTiltY - smoothTiltY) * tiltLerp;
-
-      shakeEnergy *= Math.exp(-dt * 1.4);
-      if (shakeEnergy < 0.003) shakeEnergy = 0;
-
-      flowVelX += smoothTiltX * 0.48 * dt;
-      flowVelY += -smoothTiltY * 0.48 * dt;
-      const drag = Math.exp(-dt * 2.1);
-      flowVelX *= drag;
-      flowVelY *= drag;
-
-      const velMag = Math.hypot(flowVelX, flowVelY);
-      if (velMag > 0.28) {
-        const scale = 0.28 / velMag;
-        flowVelX *= scale;
-        flowVelY *= scale;
+      // 固定 60Hz 时间步长推进浅水波模拟，确保 60Hz/120Hz/144Hz 屏幕波速与阻尼完全一致
+      simAccum = Math.min(simAccum + dt, SIM_DT * 3);
+      while (simAccum >= SIM_DT) {
+        stepWaveSim(waveSim);
+        simAccum -= SIM_DT;
       }
-
-      flowX += (0.012 * motionScale + flowVelX) * dt;
-      flowY += (0.009 * motionScale + flowVelY) * dt;
 
       const targetDark = isDarkRef.current ? 1 : 0;
-      darkBlend += (targetDark - darkBlend) * Math.min(1, dt * 5);
+      darkBlend += (targetDark - darkBlend) * Math.min(1, dt * 6);
 
-      pointerStirX *= Math.exp(-dt * 3.2);
-      pointerStirY *= Math.exp(-dt * 3.2);
-
-      for (let i = trails.length - 1; i >= 0; i--) {
-        if ((now - trails[i].bornAt) / 1000 > 1.2) trails.splice(i, 1);
-      }
-      for (let i = ripples.length - 1; i >= 0; i--) {
-        if ((now - ripples[i].bornAt) / 1000 > 1.4) ripples.splice(i, 1);
-      }
-
-      if (gl && program) {
-        gl.uniform2f(uResolutionLoc, glCanvas.width, glCanvas.height);
-        gl.uniform1f(uTimeLoc, elapsed);
-        gl.uniform1f(uDarkLoc, darkBlend);
-        gl.uniform2f(uTiltLoc, smoothTiltX, smoothTiltY);
-        gl.uniform2f(uFlowOffsetLoc, flowX, flowY);
-        gl.uniform1f(uShakeLoc, shakeEnergy);
-
-        const tCount = Math.min(trails.length, MAX_TRAIL);
-        for (let i = 0; i < tCount; i++) {
-          const age = (now - trails[i].bornAt) / 1200;
-          const decay = Math.max(0, 1 - age);
-          trailVecArray[i * 3] = trails[i].x;
-          trailVecArray[i * 3 + 1] = trails[i].y;
-          trailVecArray[i * 3 + 2] = trails[i].strength * decay;
-        }
-        gl.uniform1f(uTrailCountLoc, tCount);
-        if (uTrailLoc) gl.uniform3fv(uTrailLoc, trailVecArray);
-
-        const rCount = Math.min(ripples.length, MAX_RIPPLES);
-        for (let i = 0; i < rCount; i++) {
-          const progress = clamp((now - ripples[i].bornAt) / 1400, 0, 1);
-          rippleVecArray[i * 3] = ripples[i].x;
-          rippleVecArray[i * 3 + 1] = 1 - ripples[i].y;
-          rippleVecArray[i * 3 + 2] = progress;
-        }
-        gl.uniform1f(uRippleCountLoc, rCount);
-        if (uRipplesLoc) gl.uniform3fv(uRipplesLoc, rippleVecArray);
-
-        gl.drawArrays(gl.TRIANGLES, 0, 6);
-      }
-
-      // 2D Overlay: calm viscous embedded dust flecks + slow tumbling sequins + water ripples (ZERO shadowBlur)
-      fxCtx.clearRect(0, 0, width, height);
-      if (!gl || !program) {
-        drawFallbackGradient();
-      }
-
-      const pointerScreenX = lastPointerX * width;
-      const pointerScreenY = (1 - lastPointerY) * height;
-      const dark = darkBlend > 0.5;
-      const flowSpeed = Math.hypot(flowVelX, flowVelY);
-
-      for (let i = 0; i < particles.length; i++) {
-        if (downgraded && i % 5 < 2) continue;
-
-        const p = particles[i];
-        p.phase += p.twinkleSpeed * dt * motionScale;
-        p.flipPhase += (p.flipSpeed + flowSpeed * 1.6 + shakeEnergy * 1.4) * dt * motionScale;
-        p.spinAngle += (p.spinSpeed + smoothTiltX * 0.45) * dt * motionScale;
-
-        // Viscous suspended drift: heavy drag, smooth slow flow (~42 px/s max gravity drift)
-        const fluidFlowX = (flowVelX * 140 + smoothTiltX * 36) * p.depth;
-        const fluidFlowY = (-flowVelY * 140 + smoothTiltY * 36) * p.depth;
-        const driftX = (Math.sin(elapsed * 0.28 + p.phase) * 3.5 + 2.0) * motionScale;
-        const driftY = (Math.cos(elapsed * 0.24 + p.phase) * 3.0 - 1.5) * motionScale;
-
-        if (shakeEnergy > 0.03) {
-          const turbAngle = p.phase + elapsed * 1.8;
-          p.vx += Math.cos(turbAngle) * shakeEnergy * 42 * p.depth * dt;
-          p.vy += Math.sin(turbAngle) * shakeEnergy * 42 * p.depth * dt;
-        }
-
-        if (hasPointer) {
-          const dx = p.x - pointerScreenX;
-          const dy = p.y - pointerScreenY;
-          const distSq = dx * dx + dy * dy;
-          if (distSq < 18000 && distSq > 4) {
-            const factor = (1 - distSq / 18000) * 1.3;
-            p.vx += pointerStirX * factor * dt * 16;
-            p.vy += pointerStirY * factor * dt * 16;
-          }
-        }
-
-        const pDrag = Math.exp(-dt * 3.0);
-        p.vx *= pDrag;
-        p.vy *= pDrag;
-        p.x += (p.vx + fluidFlowX + driftX) * dt;
-        p.y += (p.vy + fluidFlowY + driftY) * dt;
-
-        if (p.x < -12) p.x = width + 12;
-        if (p.x > width + 12) p.x = -12;
-        if (p.y < -12) p.y = height + 12;
-        if (p.y > height + 12) p.y = -12;
-
-        if (p.kind === 'dust') {
-          const pulse = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(p.phase));
-          const alpha = clamp(p.baseAlpha * pulse, 0.08, 0.44);
-
-          if (dark) {
-            fxCtx.fillStyle =
-              p.toneIndex === 0
-                ? `rgba(253, 224, 236, ${alpha.toFixed(3)})`
-                : p.toneIndex === 1
-                  ? `rgba(247, 206, 178, ${alpha.toFixed(3)})`
-                  : `rgba(236, 168, 202, ${alpha.toFixed(3)})`;
-          } else {
-            fxCtx.fillStyle =
-              p.toneIndex === 0
-                ? `rgba(255, 240, 246, ${alpha.toFixed(3)})`
-                : p.toneIndex === 1
-                  ? `rgba(252, 220, 196, ${alpha.toFixed(3)})`
-                  : `rgba(244, 178, 206, ${alpha.toFixed(3)})`;
-          }
-
-          fxCtx.beginPath();
-          fxCtx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-          fxCtx.fill();
-        } else {
-          // 3D tumbling sequin: calm base body + gentle metallic glint up to 0.66
-          const flipCos = Math.abs(Math.cos(p.flipPhase));
-          const glint = Math.pow(flipCos, 4);
-          const scaleX = Math.max(0.18, flipCos);
-          const alpha = clamp(p.baseAlpha + glint * 0.34, 0.16, 0.66);
-
-          fxCtx.save();
-          fxCtx.translate(p.x, p.y);
-          fxCtx.rotate(p.spinAngle);
-          fxCtx.scale(scaleX, 1);
-
-          if (dark) {
-            fxCtx.fillStyle =
-              glint > 0.72
-                ? `rgba(255, 232, 242, ${alpha.toFixed(3)})`
-                : p.toneIndex % 2 === 0
-                  ? `rgba(240, 165, 205, ${alpha.toFixed(3)})`
-                  : `rgba(242, 202, 168, ${alpha.toFixed(3)})`;
-          } else {
-            fxCtx.fillStyle =
-              glint > 0.72
-                ? `rgba(255, 246, 250, ${alpha.toFixed(3)})`
-                : p.toneIndex % 2 === 0
-                  ? `rgba(248, 204, 226, ${alpha.toFixed(3)})`
-                  : `rgba(250, 218, 186, ${alpha.toFixed(3)})`;
-          }
-
-          const r = p.size;
-          if (p.shapeIndex === 0) {
-            fxCtx.beginPath();
-            fxCtx.arc(0, 0, r * 0.85, 0, Math.PI * 2);
-            fxCtx.fill();
-          } else if (p.shapeIndex === 1) {
-            fxCtx.beginPath();
-            for (let k = 0; k < 6; k++) {
-              const a = (k * Math.PI) / 3;
-              const px = Math.cos(a) * r;
-              const py = Math.sin(a) * r;
-              if (k === 0) fxCtx.moveTo(px, py);
-              else fxCtx.lineTo(px, py);
-            }
-            fxCtx.closePath();
-            fxCtx.fill();
-          } else {
-            fxCtx.beginPath();
-            fxCtx.moveTo(0, -r * 1.12);
-            fxCtx.lineTo(r * 0.8, 0);
-            fxCtx.lineTo(0, r * 1.12);
-            fxCtx.lineTo(-r * 0.8, 0);
-            fxCtx.closePath();
-            fxCtx.fill();
-          }
-          fxCtx.restore();
-        }
-      }
-
-      // Subtle concentric water ripples on click/tap
-      for (let i = 0; i < ripples.length; i++) {
-        const rp = ripples[i];
-        const progress = clamp((now - rp.bornAt) / 1400, 0, 1);
-        const eased = 1 - Math.pow(1 - progress, 3);
-        const radius = eased * rp.maxRadius;
-        const alpha = (1 - progress) * (dark ? 0.28 : 0.34);
-
-        fxCtx.save();
-        fxCtx.strokeStyle = dark
-          ? `rgba(244, 168, 206, ${alpha.toFixed(3)})`
-          : `rgba(255, 242, 248, ${alpha.toFixed(3)})`;
-        fxCtx.lineWidth = 1.5 * (1 - progress * 0.5);
-        fxCtx.beginPath();
-        fxCtx.arc(rp.x * width, rp.y * height, radius, 0, Math.PI * 2);
-        fxCtx.stroke();
-
-        if (progress > 0.14) {
-          const innerAlpha = alpha * 0.5;
-          fxCtx.strokeStyle = dark
-            ? `rgba(249, 200, 224, ${innerAlpha.toFixed(3)})`
-            : `rgba(252, 220, 234, ${innerAlpha.toFixed(3)})`;
-          fxCtx.lineWidth = 1.0;
-          fxCtx.beginPath();
-          fxCtx.arc(rp.x * width, rp.y * height, radius * 0.62, 0, Math.PI * 2);
-          fxCtx.stroke();
-        }
-        fxCtx.restore();
-      }
-
-      fpsFrames += 1;
-      if (now - fpsStart >= 1800) {
-        const avgFps = (fpsFrames * 1000) / (now - fpsStart);
-        if (avgFps < 28 && !downgraded) {
-          downgraded = true;
-          resize();
-        }
-        fpsFrames = 0;
-        fpsStart = now;
-      }
-
+      drawFrame();
       rafId = requestAnimationFrame(step);
     };
 
-    const resumeAnimation = () => {
-      if (document.visibilityState === 'hidden') return;
-      isVisible = true;
-      lastTime = performance.now();
-      fpsFrames = 0;
-      fpsStart = lastTime;
-      cancelAnimationFrame(rafId);
+    const startLoop = () => {
+      if (disposed || !res || contextLost || !isVisible) return;
+      stopLoop();
+      lastNow = performance.now();
+      simAccum = 0;
+      drawFrame();
       rafId = requestAnimationFrame(step);
     };
 
-    const pauseAnimation = () => {
-      isVisible = false;
-      cancelAnimationFrame(rafId);
+    const setup = () => {
+      disposeGl();
+      res = initGlResources(canvas);
+      if (!res) {
+        if (!disposed) setCanvasReady(false);
+        return false;
+      }
+      waveSim.texAllocated = false;
+      waveSim.dirtyTex = true;
+      resize();
+      startLoop();
+      if (!disposed) setCanvasReady(true);
+      return true;
+    };
+
+    const toGridCoord = (clientX: number, clientY: number): [number, number] => {
+      const rect = canvas.getBoundingClientRect();
+      const w = Math.max(rect.width || cssWidth, 1);
+      const h = Math.max(rect.height || cssHeight, 1);
+      const u = clamp((clientX - rect.left) / w, 0, 1);
+      const v = clamp((clientY - rect.top) / h, 0, 1);
+      return [u * (waveSim.w - 1), v * (waveSim.h - 1)];
+    };
+
+    const handlePointerMove = (ev: PointerEvent) => {
+      const [gx, gy] = toGridCoord(ev.clientX, ev.clientY);
+      const prev = activePointers.get(ev.pointerId);
+      if (!prev) {
+        activePointers.set(ev.pointerId, { gx, gy });
+        return;
+      }
+
+      const dx = gx - prev.gx;
+      const dy = gy - prev.gy;
+      const dist = Math.hypot(dx, dy);
+      const stepLen = 0.8;
+      if (dist < stepLen) return;
+
+      // 按固定弧长步距沿连续划水轨迹注入细窄高斯波槽，兼容 60Hz–1000Hz 鼠标并形成自然 V 形尾波
+      const totalSteps = Math.floor(dist / stepLen);
+      const steps = Math.min(totalSteps, 44);
+      const stepX = (dx / dist) * stepLen;
+      const stepY = (dy / dist) * stepLen;
+      const radius = ev.pointerType === 'touch' ? 1.65 : 1.45;
+      const speedFactor = clamp(0.75 + dist * 0.04, 0.75, 1.25);
+      const perStepStrength = -0.092 * speedFactor;
+
+      let cx = prev.gx;
+      let cy = prev.gy;
+      for (let s = 0; s < steps; s++) {
+        cx += stepX;
+        cy += stepY;
+        stampWaveImpulse(waveSim, cx, cy, radius, perStepStrength);
+      }
+
+      prev.gx = totalSteps > steps ? gx : cx;
+      prev.gy = totalSteps > steps ? gy : cy;
+    };
+
+    const handlePointerDown = (ev: PointerEvent) => {
+      const [gx, gy] = toGridCoord(ev.clientX, ev.clientY);
+      activePointers.set(ev.pointerId, { gx, gy });
+      // 轻点水面：注入一次轻柔细腻的点波，向外荡开清透涟漪
+      const tapRadius = ev.pointerType === 'touch' ? 1.95 : 1.75;
+      stampWaveImpulse(waveSim, gx, gy, tapRadius, -0.42);
+    };
+
+    const handlePointerClear = (ev: PointerEvent) => {
+      activePointers.delete(ev.pointerId);
+    };
+
+    const handleAllPointersClear = () => {
+      activePointers.clear();
     };
 
     const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') {
-        pauseAnimation();
+      isVisible = document.visibilityState !== 'hidden';
+      if (isVisible) {
+        startLoop();
       } else {
-        resumeAnimation();
+        stopLoop();
       }
     };
 
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('pagehide', pauseAnimation);
-    window.addEventListener('pageshow', resumeAnimation);
+    const handlePageHide = () => {
+      isVisible = false;
+      stopLoop();
+    };
 
-    if (isVisible) {
-      rafId = requestAnimationFrame(step);
-    }
+    const handlePageShow = () => {
+      isVisible = document.visibilityState !== 'hidden';
+      if (isVisible) startLoop();
+    };
+
+    const handleContextLost = (ev: Event) => {
+      ev.preventDefault();
+      contextLost = true;
+      stopLoop();
+      if (!disposed) setCanvasReady(false);
+    };
+
+    const handleContextRestored = () => {
+      contextLost = false;
+      setup();
+    };
+
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => resize()) : null;
+    resizeObserver?.observe(canvas);
+
+    canvas.addEventListener('webglcontextlost', handleContextLost);
+    canvas.addEventListener('webglcontextrestored', handleContextRestored);
+    window.addEventListener('resize', resize, { passive: true });
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    window.addEventListener('pointerdown', handlePointerDown, { passive: true });
+    window.addEventListener('pointerup', handlePointerClear, { passive: true });
+    window.addEventListener('pointercancel', handlePointerClear, { passive: true });
+    window.addEventListener('blur', handleAllPointersClear);
+    document.documentElement.addEventListener('pointerleave', handleAllPointersClear);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('pageshow', handlePageShow);
+
+    setup();
 
     return () => {
-      cancelAnimationFrame(rafId);
+      disposed = true;
+      stopLoop();
+      resizeObserver?.disconnect();
+      canvas.removeEventListener('webglcontextlost', handleContextLost);
+      canvas.removeEventListener('webglcontextrestored', handleContextRestored);
       window.removeEventListener('resize', resize);
-      window.removeEventListener('deviceorientation', handleDeviceOrientation);
-      window.removeEventListener('devicemotion', handleDeviceMotion);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('pointerup', handlePointerClear);
+      window.removeEventListener('pointercancel', handlePointerClear);
+      window.removeEventListener('blur', handleAllPointersClear);
+      document.documentElement.removeEventListener('pointerleave', handleAllPointersClear);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('pagehide', pauseAnimation);
-      window.removeEventListener('pageshow', resumeAnimation);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('pageshow', handlePageShow);
+      activePointers.clear();
+      disposeGl();
     };
   }, []);
 
   return (
     <div
       className={`fixed inset-0 pointer-events-none overflow-hidden select-none z-0 transition-opacity duration-500 ease-out ${
-        mounted ? 'opacity-100' : 'opacity-0'
+        canvasReady ? 'opacity-100' : 'opacity-0'
       }`}
       aria-hidden="true"
     >
-      <canvas ref={glCanvasRef} className="absolute inset-0 w-full h-full block" />
-      <canvas ref={fxCanvasRef} className="absolute inset-0 w-full h-full block" />
+      <canvas ref={canvasRef} className="w-full h-full block" />
     </div>
   );
 }

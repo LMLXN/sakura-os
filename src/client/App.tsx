@@ -187,7 +187,7 @@ export default function App() {
       // ignore storage errors
     }
     document.documentElement.classList.toggle('dark', isDark);
-    const themeBg = isDark ? '#120710' : '#D9A9BF';
+    const themeBg = isDark ? '#170B13' : '#F7D6DF';
     document.documentElement.style.backgroundColor = themeBg;
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
@@ -1001,7 +1001,7 @@ export default function App() {
   return (
     <div
       className={`min-h-screen w-full relative overflow-x-hidden transition-colors duration-500 selection:bg-rose-200 selection:text-rose-900 ${
-        isDark ? 'bg-[#120710] text-pink-50' : 'bg-[#D9A9BF] text-slate-800'
+        isDark ? 'bg-[#170B13] text-pink-50' : 'bg-[#F7D6DF] text-slate-800'
       }`}
     >
       {showSplash && (
@@ -1016,12 +1016,24 @@ export default function App() {
         />
       )}
 
-      {/* 静默底衬 + 粘稠液态流沙闪片背景（开屏期间延后挂载 WebGL，退出后平滑淡入） */}
+      {/* 静默底衬（无 WebGL 或关闭动态背景时降级）+ 珠光液态流沙画 WebGL 背景 */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
         {isDark ? (
-          <div className="absolute inset-0 bg-gradient-to-br from-[#120710] via-[#1F0B1A] to-[#140811]" />
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(circle at 22% 24%, rgba(111, 60, 62, 0.42) 0%, transparent 56%), radial-gradient(circle at 78% 74%, rgba(65, 29, 49, 0.65) 0%, transparent 60%), linear-gradient(135deg, #170B13 0%, #2B1221 52%, #3A1D27 100%)'
+            }}
+          />
         ) : (
-          <div className="absolute inset-0 bg-gradient-to-br from-[#D9A9BF] via-[#E4B8CC] to-[#CFA0B7]" />
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(circle at 24% 26%, rgba(255, 249, 244, 0.72) 0%, transparent 55%), radial-gradient(circle at 76% 72%, rgba(241, 188, 166, 0.52) 0%, transparent 58%), linear-gradient(135deg, #FDF2F2 0%, #F7D6DF 52%, #F2CBBD 100%)'
+            }}
+          />
         )}
       </div>
       {liquidBgEnabled && !showSplash && <LiquidSakuraBackground isDark={isDark} />}

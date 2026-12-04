@@ -16,7 +16,7 @@
   html,
   body {
     margin: 0;
-    background-color: #d9a9bf;
+    background-color: #f7d6df;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Helvetica Neue", sans-serif;
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior-y: none;
@@ -52,7 +52,7 @@
   }
   html.dark,
   html.dark body {
-    background-color: #120710;
+    background-color: #170b13;
     scrollbar-color: rgba(251, 207, 232, 0.26) rgba(18, 7, 16, 0.45);
   }
   html.dark::-webkit-scrollbar-track,
