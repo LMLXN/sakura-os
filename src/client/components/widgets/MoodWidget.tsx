@@ -185,19 +185,21 @@ export function MoodWidget({
   return (
     <div
       ref={cardRef}
-      className={`${isDesktopLayout ? 'col-span-4' : 'col-span-1'} ${glassCard} backdrop-blur-xl border rounded-2xl p-4 flex flex-col justify-between relative overflow-visible`}
+      className={`${isDesktopLayout ? 'col-span-4' : 'col-span-1'} ${glassCard} backdrop-blur-xl border rounded-2xl ${
+        isDesktopLayout ? 'p-4' : 'px-3 py-4'
+      } flex flex-col gap-3 relative overflow-visible`}
     >
       <span className="washi-tape washi-peach washi-gingham !left-auto !right-6 !translate-x-0 !rotate-2">
         DAILY MOOD TAPE
       </span>
 
-      <div className="flex items-center justify-between gap-2 pt-1">
+      <div className="flex items-center justify-between gap-2 pt-1 shrink-0">
         <span
           className={`font-journal-display ${
             isDesktopLayout ? 'text-[15px]' : 'text-xs'
           } font-bold tracking-tight flex items-center gap-1.5 ${strongText}`}
         >
-          <Smile className="w-4 h-4 text-[#DE2B54]" />
+          <Smile className="w-4 h-4 text-[#DE2B54] shrink-0" />
           双人心情
         </span>
         <span
@@ -211,7 +213,7 @@ export function MoodWidget({
         </span>
       </div>
 
-      <div className={`grid grid-cols-2 my-2 ${isDesktopLayout ? 'gap-2.5' : 'gap-1.5'}`}>
+      <div className={`grid grid-cols-2 flex-1 ${isDesktopLayout ? 'gap-2.5' : 'gap-1.5'}`}>
         {(['A', 'B'] as UserId[]).map((uid) => {
           const user = users[uid];
           const mood = moods[uid];
@@ -221,6 +223,14 @@ export function MoodWidget({
             <button
               key={uid}
               type="button"
+              aria-label={
+                isMe
+                  ? `更新我的心情（当前：${mood.emoji} ${mood.label}）`
+                  : `${user.name}当前心情：${mood.emoji} ${mood.label}`
+              }
+              aria-haspopup={isMe ? 'dialog' : undefined}
+              aria-expanded={isMe ? pickerOpen : undefined}
+              title={isMe ? '轻点更新我的今日心情' : `${user.name}的心情由 TA 自己更新哦`}
               onClick={() => {
                 if (isMe) {
                   setPickerOpen((v) => {
@@ -231,8 +241,8 @@ export function MoodWidget({
                   onHint(`${user.name}的心情由 TA 自己更新哦`);
                 }
               }}
-              className={`flex flex-col items-center rounded-xl border text-center relative overflow-hidden transition-all ${
-                isDesktopLayout ? 'p-3' : 'px-1.5 py-2.5'
+              className={`group h-full min-w-0 flex flex-col items-center rounded-xl border text-center relative overflow-hidden transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE2B54]/60 ${
+                isDesktopLayout ? 'px-3 py-3.5' : 'px-1 py-3'
               } ${
                 isA
                   ? isDark
@@ -241,7 +251,13 @@ export function MoodWidget({
                   : isDark
                     ? 'bg-amber-950/20 border-pink-200/18'
                     : 'bg-[#FAF5EE] border-[#E9D5C4]'
-              } ${isMe ? 'cursor-pointer hover:-translate-y-0.5 active:scale-95' : 'cursor-default'}`}
+              } ${
+                isMe
+                  ? isDark
+                    ? 'cursor-pointer hover:-translate-y-0.5 hover:border-pink-300/50 active:scale-[0.98]'
+                    : 'cursor-pointer hover:-translate-y-0.5 hover:border-[#DE2B54]/45 hover:shadow-xs active:scale-[0.98]'
+                  : 'cursor-default'
+              }`}
             >
               {/* 变体二照片角贴纸装饰 */}
               {isA ? (
@@ -256,15 +272,27 @@ export function MoodWidget({
                 />
               )}
 
+              {/* 本人子卡片轻提示图标，标明可直接轻点编辑 */}
+              {isMe && (
+                <span
+                  aria-hidden="true"
+                  className={`absolute top-1.5 ${isA ? 'right-1.5' : 'left-1.5'} inline-flex items-center justify-center rounded-full p-0.5 transition-opacity opacity-55 group-hover:opacity-100 ${
+                    isDark ? 'text-pink-200' : 'text-[#DE2B54]'
+                  }`}
+                >
+                  <Edit3 className={isDesktopLayout ? 'w-3 h-3' : 'w-2.5 h-2.5'} />
+                </span>
+              )}
+
               <span
                 className={`font-journal-display ${
-                  isDesktopLayout ? 'text-sm' : 'text-xs'
-                } font-bold tracking-wide mb-2 truncate max-w-full ${strongText}`}
+                  isDesktopLayout ? 'text-sm mb-2.5' : 'text-xs mb-2'
+                } font-bold tracking-wide px-3 truncate max-w-full shrink-0 ${strongText}`}
               >
                 {user.name}
               </span>
 
-              <div className="relative">
+              <div className="relative shrink-0">
                 {isMe && (
                   <span className="absolute -inset-1 rounded-full bg-rose-400/25 animate-ping-slow" />
                 )}
@@ -278,7 +306,7 @@ export function MoodWidget({
                       : isDark
                         ? 'border-amber-200/30'
                         : 'border-[#ECC8AF]'
-                  } ${isDesktopLayout ? 'w-14 h-14' : 'w-11 h-11'}`}
+                  } ${isDesktopLayout ? 'w-[60px] h-[60px]' : 'w-12 h-12'}`}
                   textClassName={`text-white font-semibold ${
                     isDesktopLayout ? 'text-lg' : 'text-sm'
                   }`}
@@ -289,9 +317,13 @@ export function MoodWidget({
                 />
               </div>
 
-              {/* 保留用户指定两行贴纸：Emoji 第一行居中（浅底高对比衬底），文字描述第二行单行不换行 */}
+              {/* 两行贴纸胶囊：Emoji 居中，状态文字完整自然换行居中展示并承接释放的垂直空间 */}
               <div
-                className={`w-full mt-2 px-1.5 py-1.5 rounded-xl border border-dashed flex flex-col items-center justify-center shadow-2xs ${
+                className={`w-full flex-1 flex flex-col items-center justify-center rounded-xl border border-dashed shadow-2xs ${
+                  isDesktopLayout
+                    ? 'mt-3 px-2 py-2.5 min-h-[64px] gap-1'
+                    : 'mt-2.5 px-1 py-2 min-h-[58px] gap-1'
+                } ${
                   isDark
                     ? 'bg-[#22101B]/85 border-pink-300/35 text-[#FFF1F6]'
                     : isA
@@ -300,7 +332,7 @@ export function MoodWidget({
                 }`}
               >
                 <span
-                  className={`${isDesktopLayout ? 'text-base' : 'text-sm'} leading-none drop-shadow-[0_1px_1.5px_rgba(61,36,48,0.34)]`}
+                  className={`${isDesktopLayout ? 'text-lg' : 'text-base'} leading-none shrink-0 drop-shadow-[0_1px_1.5px_rgba(61,36,48,0.34)]`}
                   aria-hidden="true"
                 >
                   {mood.emoji}
@@ -308,38 +340,19 @@ export function MoodWidget({
                 <span
                   className={`font-journal-display ${
                     isDesktopLayout ? 'text-xs' : 'text-[11px]'
-                  } font-bold whitespace-nowrap overflow-hidden text-ellipsis max-w-full leading-tight mt-0.5`}
+                  } font-bold w-full text-center whitespace-normal break-words [overflow-wrap:anywhere] text-balance leading-[1.3]`}
                 >
                   {mood.label}
                 </span>
               </div>
 
-              <span className={`text-[10px] mt-1.5 tabular-nums truncate max-w-full ${mutedText}`}>
+              <span className={`text-[10px] mt-2 shrink-0 tabular-nums truncate max-w-full ${mutedText}`}>
                 {formatRelativeTime(mood.updatedAt, nowMs)}
               </span>
             </button>
           );
         })}
       </div>
-
-      {/* 底部虚线樱粉心情便签按钮 */}
-      <button
-        type="button"
-        onClick={() => {
-          setPickerOpen((v) => {
-            if (v) setEditingPresets(false);
-            return !v;
-          });
-        }}
-        className={`w-full py-1.5 px-3 rounded-xl text-xs font-journal-display font-bold border border-dashed flex items-center justify-center gap-1 transition-all active:scale-98 ${
-          isDark
-            ? 'bg-pink-500/15 hover:bg-pink-500/25 border-pink-300/30 text-pink-100'
-            : 'bg-[#FFF0F4] hover:bg-[#FFE3EC] border-[#F7BFCE] text-[#DE2B54]'
-        }`}
-      >
-        <Edit3 className="w-3.5 h-3.5" />
-        <span>贴上我的今日新心情便签</span>
-      </button>
 
       {/* 胶囊心情选择器浮层（通过 Portal 挂载到 body，支持直接编辑候选内容） */}
       {pickerOpen &&
@@ -353,6 +366,12 @@ export function MoodWidget({
               aria-hidden="true"
             />
             <div
+              role="dialog"
+              aria-label={
+                editingPresets
+                  ? '编辑心情候选'
+                  : `更新「${users[currentUser].name}」的心情`
+              }
               style={{
                 top: `${popoverStyle.top}px`,
                 left: `${popoverStyle.left}px`,
