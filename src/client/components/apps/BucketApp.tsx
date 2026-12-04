@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Circle,
   Pencil,
   Plus,
   SlidersHorizontal,
@@ -78,8 +77,8 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
     ? 'bg-[#22101B]/75 border-pink-200/18 text-[#FFF1F6] placeholder:text-pink-200/40'
     : 'bg-[#FFF5F0]/90 border-[#F2C7D6] text-[#3D2430] placeholder:text-[#9D7B8A]';
   const selectStyle = isDark
-    ? 'bg-[#2E1826] border-pink-200/18 text-[#FFF1F6]'
-    : 'bg-[#FFF5F0]/95 border-[#F2C7D6] text-[#3D2430]';
+    ? 'bg-[#22101B]/85 border-pink-200/24 text-[#FFF1F6] hover:border-pink-300/40 focus:border-rose-400'
+    : 'bg-[#FFF5F0] border-[#E8B8C8] text-[#3D2430] hover:border-rose-300 focus:border-rose-400 shadow-2xs';
 
   const loadBucket = useCallback(async () => {
     setLoading(true);
@@ -398,11 +397,15 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
   };
 
   return (
-    <div className="space-y-4">
-      <div className={`rounded-[22px] border p-4 ${cardStyle}`}>
+    <div className="space-y-4 pt-1">
+      <div className={`rounded-[22px] border p-4 relative overflow-visible ${cardStyle}`}>
+        <span
+          className="washi-tape washi-mint washi-gingham !w-14 !h-2.5 !px-0 !-top-1.5 !rotate-0"
+          aria-hidden="true"
+        />
         <div className="flex items-center justify-between text-xs mb-2">
-          <span className="font-semibold">
-            {category === '全部' ? '共同完成进度' : `${category} · 完成进度`}
+          <span className="font-journal-display font-bold">
+            {category === '全部' ? '✿ 共同完成进度' : `✿ ${category} · 完成进度`}
           </span>
           <span className="font-bold text-rose-500 tabular-nums">
             已完成 {viewCompletedCount} / {filtered.length} ({viewPct}%)
@@ -415,7 +418,7 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
         >
           <div
             style={{ width: `${viewPct}%` }}
-            className="h-full rounded-full bg-gradient-to-r from-rose-500 to-pink-400 transition-all duration-500"
+            className="h-full rounded-full bg-gradient-to-r from-[#F43F5E] to-[#EC4899] transition-all duration-500"
           />
         </div>
       </div>
@@ -680,17 +683,24 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
                             <div className="flex flex-wrap items-center gap-2">
                               {otherCats.length > 0 && (
                                 <>
-                                  <select
-                                    value={moveTargetCatId}
-                                    onChange={(e) => setMoveTargetCatId(e.target.value)}
-                                    className={`text-[11px] px-2.5 py-1 rounded-full border outline-none ${selectStyle}`}
-                                  >
-                                    {otherCats.map((other) => (
-                                      <option key={other.id} value={other.id}>
-                                        迁移到：{other.name}
-                                      </option>
-                                    ))}
-                                  </select>
+                                  <div className="relative inline-flex items-center">
+                                    <select
+                                      value={moveTargetCatId}
+                                      onChange={(e) => setMoveTargetCatId(e.target.value)}
+                                      aria-label="迁移目标类别"
+                                      className={`appearance-none text-[11px] pl-3 pr-7 py-1 rounded-full border outline-none cursor-pointer transition-colors ${selectStyle}`}
+                                    >
+                                      {otherCats.map((other) => (
+                                        <option key={other.id} value={other.id}>
+                                          迁移到：{other.name}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <ChevronDown
+                                      className={`w-3 h-3 pointer-events-none absolute right-2 ${muted}`}
+                                      aria-hidden="true"
+                                    />
+                                  </div>
                                   <button
                                     type="button"
                                     disabled={busyDeleteCatId === cat.id || !moveTargetCatId}
@@ -750,17 +760,24 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
         </div>
       ) : (
         <form onSubmit={handleAdd} className="flex flex-wrap sm:flex-nowrap gap-2">
-          <select
-            value={newCat}
-            onChange={(e) => setNewCat(e.target.value)}
-            className={`text-xs px-3 py-2 rounded-full border outline-none ${selectStyle}`}
-          >
-            {categories.map((cat) => (
-              <option key={cat.id} value={cat.name}>
-                {cat.name}
-              </option>
-            ))}
-          </select>
+          <div className="relative inline-flex items-center shrink-0">
+            <select
+              value={newCat}
+              onChange={(e) => setNewCat(e.target.value)}
+              aria-label="选择清单类别"
+              className={`appearance-none text-xs pl-3.5 pr-8 py-2 rounded-full border outline-none cursor-pointer transition-colors ${selectStyle}`}
+            >
+              {categories.map((cat) => (
+                <option key={cat.id} value={cat.name}>
+                  {cat.name}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              className={`w-3.5 h-3.5 pointer-events-none absolute right-2.5 ${muted}`}
+              aria-hidden="true"
+            />
+          </div>
           <input
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
@@ -771,7 +788,7 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
           <button
             type="submit"
             disabled={submitting || !newTitle.trim() || !newCat}
-            className="px-4 py-2 rounded-full bg-rose-500 text-white text-xs font-semibold active:scale-95 transition-transform disabled:opacity-60"
+            className="px-4 py-2 rounded-full bg-gradient-to-r from-[#F43F5E] to-[#EC4899] text-white text-xs font-semibold active:scale-95 transition-transform disabled:opacity-60 shadow-xs"
           >
             添加
           </button>
@@ -804,17 +821,24 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
                   className={`w-full rounded-[18px] border px-3.5 py-3 space-y-2.5 animate-fade-in ${cardStyle}`}
                 >
                   <div className="flex flex-wrap sm:flex-nowrap gap-2">
-                    <select
-                      value={editItemCat}
-                      onChange={(e) => setEditItemCat(e.target.value)}
-                      className={`text-xs px-3 py-1.5 rounded-full border outline-none ${selectStyle}`}
-                    >
-                      {categories.map((cat) => (
-                        <option key={cat.id} value={cat.name}>
-                          {cat.name}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="relative inline-flex items-center shrink-0">
+                      <select
+                        value={editItemCat}
+                        onChange={(e) => setEditItemCat(e.target.value)}
+                        aria-label="修改清单类别"
+                        className={`appearance-none text-xs pl-3.5 pr-8 py-1.5 rounded-full border outline-none cursor-pointer transition-colors ${selectStyle}`}
+                      >
+                        {categories.map((cat) => (
+                          <option key={cat.id} value={cat.name}>
+                            {cat.name}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 pointer-events-none absolute right-2.5 ${muted}`}
+                        aria-hidden="true"
+                      />
+                    </div>
                     <input
                       value={editItemTitle}
                       onChange={(e) => setEditItemTitle(e.target.value)}
@@ -868,7 +892,7 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
                     void toggleItem(item);
                   }
                 }}
-                className={`w-full rounded-[18px] border px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-all active:scale-[0.99] cursor-pointer group ${cardStyle}`}
+                className={`bucket-row-opt w-full rounded-[18px] border border-dashed px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-all active:scale-[0.99] cursor-pointer group ${cardStyle}`}
               >
                 <div className="flex items-center gap-3 min-w-0 flex-1">
                   <div className="relative flex items-center justify-center shrink-0">
@@ -878,7 +902,12 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
                     {item.done ? (
                       <CheckCircle2 className="w-5 h-5 text-rose-500 fill-rose-500/15 relative z-10" />
                     ) : (
-                      <Circle className="w-5 h-5 text-rose-300 relative z-10" />
+                      <span
+                        className={`w-[18px] h-[18px] rounded-full border-2 inline-block relative z-10 transition-colors group-hover:border-rose-400 ${
+                          isDark ? 'border-pink-300/45' : 'border-rose-300'
+                        }`}
+                        aria-hidden="true"
+                      />
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
@@ -898,7 +927,7 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
 
                 <div className="flex items-center gap-1.5 shrink-0">
                   {item.done && !isConfirmingDelete && (
-                    <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-rose-500/12 border border-rose-300/40 text-rose-500 font-semibold">
+                    <span className="stamp-badge text-[10px] px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-500 font-bold">
                       已达成
                     </span>
                   )}
@@ -934,7 +963,10 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
                       <button
                         type="button"
                         onClick={(e) => startEditItem(e, item)}
-                        className={`p-1 rounded-full opacity-55 hover:opacity-100 hover:text-rose-500 transition ${muted}`}
+                        aria-label={`编辑 ${item.title}`}
+                        className={`p-1.5 rounded-full opacity-80 hover:opacity-100 hover:bg-rose-500/12 hover:text-rose-500 transition ${
+                          isDark ? 'text-pink-200/85' : 'text-[#7D5C6B]'
+                        }`}
                         title="编辑清单项"
                       >
                         <Pencil className="w-3.5 h-3.5" />
@@ -945,7 +977,10 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
                           e.stopPropagation();
                           setConfirmDeleteItemId(item.id);
                         }}
-                        className={`p-1 rounded-full opacity-45 hover:opacity-100 hover:text-rose-500 transition ${muted}`}
+                        aria-label={`删除 ${item.title}`}
+                        className={`p-1.5 rounded-full opacity-80 hover:opacity-100 hover:bg-rose-500/12 hover:text-rose-500 transition ${
+                          isDark ? 'text-pink-200/85' : 'text-[#7D5C6B]'
+                        }`}
                         title="删除清单项"
                       >
                         <Trash2 className="w-3.5 h-3.5" />

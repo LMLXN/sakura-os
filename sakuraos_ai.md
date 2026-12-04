@@ -135,7 +135,7 @@ sakura-os/
 * `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY`：R2 S3 API Token，用于 `aws4fetch` 签发预签名直传与私有下载链接。
 * `PUSHPLUS_TOKEN_A` / `PUSHPLUS_TOKEN_B`：分别对应两人的 PushPlus Token（A 操作推送给 B，B 操作推送给 A；若使用一对多群组也可配置 `PUSHPLUS_TOPIC`）。
 * `WECOM_WEBHOOK_URL`：可选，企业微信群机器人 Webhook URL（当通道切换为 `wecom` 时使用）。
-* 本地开发变量（仅写入 `.dev.vars`，加入 `.gitignore`）：`DEV_MOCK_USER="A"`，允许本地 `wrangler dev` 免 Access 调试，生产环境严禁启用。
+* 本地联调使用 [README 的双端预览流程](README.md#4-使用已同步的本地副本双端验收)，通过独立的本地身份登录，同步副本仅供本机使用。
 
 ---
 
@@ -366,7 +366,7 @@ AI 在拆分和实现前端组件时，**必须完整保留原型 `SakuraOS.jsx`
 
 ## 10. 开发者（人工）前置准备清单
 
-在让 AI 执行 `wrangler deploy` 上线前，你只需在网页后台提前准备好以下 5 项（约 10 分钟）：
+先按 [项目发布授权规则](AGENTS.md#2-本地优先与发布授权) 完成本地验收。首次生产部署需准备以下 5 项，只有用户明确要求时才执行相应的生产操作。
 1. **Cloudflare 域名**：将你的专属域名托管到 Cloudflare DNS（如 `home.yourdomain.com`）。
 2. **创建 D1 与 R2**：在 Cloudflare Dashboard 或命令行执行 `wrangler d1 create sakura-os-db`、`wrangler r2 bucket create sakura-os-media`，并生成一组具备该 Bucket 读写权限的 **R2 API Token**（拿到 Access Key ID & Secret），同时在 R2 Bucket 设置里配置好 CORS。
 3. **配置 Zero Trust Access**：进入 Cloudflare Zero Trust -> Access -> Applications -> 新增 Self-hosted 应用，绑定 `home.yourdomain.com`，策略（Policy）仅放行你们两人的邮箱（Session Duration 设为 `1 month`），复制 **Team Domain** 和 **Application Audience (AUD) Tag**。

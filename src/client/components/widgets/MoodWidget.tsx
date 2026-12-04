@@ -185,7 +185,7 @@ export function MoodWidget({
   return (
     <div
       ref={cardRef}
-      className={`${isDesktopLayout ? 'col-span-4' : 'col-span-1'} ${glassCard} backdrop-blur-xl border rounded-2xl p-4 sm:p-5 flex flex-col justify-between relative overflow-visible`}
+      className={`${isDesktopLayout ? 'col-span-4' : 'col-span-1'} ${glassCard} backdrop-blur-xl border rounded-2xl p-4 flex flex-col justify-between relative overflow-visible`}
     >
       <span className="washi-tape washi-peach washi-gingham !left-auto !right-6 !translate-x-0 !rotate-2">
         DAILY MOOD TAPE
@@ -211,7 +211,7 @@ export function MoodWidget({
         </span>
       </div>
 
-      <div className={`grid grid-cols-2 my-2.5 ${isDesktopLayout ? 'gap-2.5' : 'gap-1.5'}`}>
+      <div className={`grid grid-cols-2 my-2 ${isDesktopLayout ? 'gap-2.5' : 'gap-1.5'}`}>
         {(['A', 'B'] as UserId[]).map((uid) => {
           const user = users[uid];
           const mood = moods[uid];
@@ -289,18 +289,18 @@ export function MoodWidget({
                 />
               </div>
 
-              {/* 保留用户指定两行贴纸：Emoji 第一行居中，文字描述第二行单行不换行 */}
+              {/* 保留用户指定两行贴纸：Emoji 第一行居中（浅底高对比衬底），文字描述第二行单行不换行 */}
               <div
                 className={`w-full mt-2 px-1.5 py-1.5 rounded-xl border border-dashed flex flex-col items-center justify-center shadow-2xs ${
                   isDark
-                    ? 'bg-[#22101B]/80 border-pink-300/35 text-[#FFF1F6]'
+                    ? 'bg-[#22101B]/85 border-pink-300/35 text-[#FFF1F6]'
                     : isA
-                      ? 'bg-[#FFFDF9] border-[#F43F5E]/65 text-[#DE2B54]'
-                      : 'bg-[#FFFDF9] border-[#A97489]/65 text-[#784659]'
+                      ? 'bg-[#FFEAF1] border-[#F43F5E]/55 text-[#C81E4A]'
+                      : 'bg-[#F4E6DC] border-[#BA8674]/75 text-[#6D3F52]'
                 }`}
               >
                 <span
-                  className={`${isDesktopLayout ? 'text-base' : 'text-sm'} leading-none`}
+                  className={`${isDesktopLayout ? 'text-base' : 'text-sm'} leading-none drop-shadow-[0_1px_1.5px_rgba(61,36,48,0.34)]`}
                   aria-hidden="true"
                 >
                   {mood.emoji}

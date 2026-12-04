@@ -1,0 +1,38 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sakura-os-local-preview",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": false,
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "sakura-os-local-preview",
+      "database_id": "063cdf14-adb6-47e6-b015-4148e3865e9b",
+      "remote": false
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MEDIA_BUCKET",
+      "bucket_name": "sakura-os-local-preview",
+      "remote": false
+    }
+  ],
+  "vars": {
+    "LOCAL_PREVIEW": "1",
+    "USER_A_EMAIL": "preview-a@local.invalid",
+    "USER_A_NAME": "preview-a",
+    "USER_B_EMAIL": "preview-b@local.invalid",
+    "USER_B_NAME": "preview-b",
+    "R2_BUCKET_NAME": "sakura-os-local-preview",
+    "R2_LIMIT_GB": "10",
+    "SITE_URL": "http://127.0.0.1:8797"
+  }
+}

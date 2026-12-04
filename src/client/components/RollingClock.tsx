@@ -72,17 +72,19 @@ export function RollingDigit({ digit }: RollingDigitProps) {
 interface RollingTwoDigitProps {
   value: number;
   className?: string;
+  padZero?: boolean;
 }
 
 /**
- * 统一两位数补零滚动组件（01 / 07 / 12 ...）
+ * 滚动数字组合组件（默认两位补零，可选自然位数）
  */
-export function RollingTwoDigit({ value, className = '' }: RollingTwoDigitProps) {
-  const str = String(Math.max(0, Math.floor(value || 0))).padStart(2, '0');
+export function RollingTwoDigit({ value, className = '', padZero = true }: RollingTwoDigitProps) {
+  const raw = String(Math.max(0, Math.floor(value || 0)));
+  const str = padZero ? raw.padStart(2, '0') : raw;
   return (
-    <span className={`inline-flex items-center ${className}`}>
+    <span className={`inline-flex items-center whitespace-nowrap ${className}`}>
       {str.split('').map((ch, idx) => (
-        <RollingDigit key={idx} digit={Number(ch)} />
+        <RollingDigit key={str.length - 1 - idx} digit={Number(ch)} />
       ))}
     </span>
   );

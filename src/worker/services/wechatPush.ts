@@ -273,6 +273,10 @@ export async function sendWechatPush(
     configOverride?: PushConfig;
   }
 ): Promise<WechatPushResult> {
+  if (env.LOCAL_PREVIEW === '1') {
+    return { sent: false, channel: 'local', skippedReason: 'local_preview', results: [] };
+  }
+
   try {
     const config = params.configOverride ?? (await getPushConfig(env.DB));
 

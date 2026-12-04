@@ -44,27 +44,24 @@
 
 ---
 
-## 2. 改动后默认直接推送云端规则
+## 2. 本地优先与发布授权
 
-### 2.1 默认执行策略（免二次确认）
+### 2.1 默认执行策略
 
-- 凡对本项目完成实质性改动并通过本地验证后，**默认直接推送云端**，无需再次向用户询问确认（除非用户当次明确指示「仅本地修改」「暂不部署」或「暂不推送」）。
-- 「推送云端」包含以下两项：
-  1. **Cloudflare 线上部署**：涉及前端（`src/client/`、`index.html`、`public/`、`vite.config.ts`）、Worker 后端（`src/worker/`、`wrangler.jsonc`）或构建依赖（`package.json`）等影响线上站点的改动时，通过本地校验后直接执行 `npm run deploy` 部署至 `https://weiwei-lm-space.de5.net`；如新增或修改 `migrations/*.sql`，需先执行 `npm run db:migrate:remote` 再部署。
-  2. **Git 远端推送（`origin main`）**：完成改动、线上部署（如适用）并写入开发日志后，直接执行 `git add`、`git commit` 与 `git push origin main` 推送至 GitHub 远端仓库。
-- **豁免重复部署**：若本次仅修改文档或规则文件（如 `AGENTS.md`、`README.md`、`docs/`）且工作区无待部署的业务代码改动，则仅执行 Git 提交与推送，无需重复触发 `npm run deploy`。
+- 所有改动先在本地验证。需要生产内容时，只通过已授权的只读方式导出 D1、列举和下载 R2，并把数据放入独立、仅本机可访问且 Git 忽略的本地副本。
+- 只有用户明确要求操作时，才执行相应的 Cloudflare 生产部署、远端数据库迁移或 Git 远端推送。部署与推送分别以用户指示的范围为准。仅修改文档时无需重复部署。
+- 预览服务仅监听回环地址，使用本地 D1 / R2、独立会话密钥和本地预览身份，并禁用生产推送和 R2 预签名。运行副本不得使用生产设备令牌。原始导出、媒体、令牌和测试截图不得进入 Git 或公开共享。
 
-### 2.2 标准执行顺序（避免日志漏提交或循环提交）
+### 2.2 标准执行顺序
 
-1. 完成代码或配置修改，并执行本地验证（`npm run typecheck`、`npm run build` 等）。
-2. 涉及线上运行改动时，执行远端数据库迁移（如有）与 `npm run deploy`，随后进行线上基础可用性校验（如请求 `https://weiwei-lm-space.de5.net/`）。
-3. 将本次改动内容、验证记录及部署结果（含 Worker Version ID）写入 `docs/dev-logs/YYYY-MM-DD.md` 并同步更新 `docs/dev-logs/README.md`（为避免循环提交，无需在日志中回写当次 Commit Hash，Commit Hash 直接在最终回复中向用户汇报即可）。
-4. 执行 `git status --short` 确认无敏感或多余文件后，执行 `git add`、`git commit` 与 `git push origin main`。
+1. 按 [README 的本地开发与联调](README.md#二本地开发与联调) 启动本地环境，完成适用的类型、构建与功能检查。数据库迁移先在可恢复的本地副本演练。
+2. 检查实际运行表现时，用本机真实 Chrome、Edge 或 Chromium 打开预览让用户查看，并在 Android 模拟器内启动指向同一地址的 SakuraOS 原生 WebView App 实测。Android 使用独立包名，保留现有生产 App 和其数据。记录两端实际验证结果及未验证的范围。
+3. 将改动内容和验证结果写入当日开发日志并更新索引。日志记录汇总与真实结果，不包含正文、邮件、令牌、凭据、私密图像或可公开访问的媒体链接。
+4. 用户明确要求上线后，确认待发布的范围及本地验证结果。执行适用的远端迁移前，确认恢复方式和迁移顺序。部署后做基础可用性校验并记录实际 Worker Version ID。用户明确要求推送时，先核对 `git status --short`，再提交并推送指定改动。最终回复可列出实际提交，不在日志中回写当次提交哈希。
 
 ### 2.3 安全红线与失败处理
 
-1. `typecheck`、`build` 或关键测试未通过时**严禁**部署与推送，必须先修复问题。
-2. 严禁使用 `git push --force`、`git push --force-with-lease` 等覆盖远端历史的操作；若远端存在新提交导致推送被拒，应立即停止并如实向用户汇报。
-3. 提交前必须核对 `git status`，确保 `.dev.vars`、`.env*`、密钥/证书、`android/app/google-services.json`、`*.apk` 等敏感或被忽略文件不会被意外提交。
-4. 若因网络、凭证或权限问题导致部署或推送失败，必须如实记录在当日开发日志的「改动结果」中并向用户汇报具体报错。
-
+1. `typecheck`、`build` 或关键测试未通过时严禁部署与推送，先修复并复验。
+2. 严禁使用 `git push --force`、`git push --force-with-lease` 等覆盖远端历史的操作。若有新提交导致远端拒绝推送，应停止并如实向用户汇报。
+3. 提交前必须核对 `git status`，确保 `.dev.vars`、`.env*`、密钥和证书、`android/app/google-services.json`、`*.apk`、本地生产数据副本及其他敏感文件不会被提交。
+4. 若迁移、部署或推送失败，停止依赖该步骤的操作，在当日日志的「改动结果」中如实记录并向用户报告原因。

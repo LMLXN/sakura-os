@@ -381,7 +381,13 @@ export function SettingsApp({
           </div>
           <div className="flex justify-between gap-2">
             <span className={muted}>登录状态有效期</span>
-            <span className="font-semibold text-rose-500 tabular-nums">
+            <span
+              className={`font-semibold tabular-nums ${
+                user.sessionExp && user.sessionExp <= Math.floor(Date.now() / 1000)
+                  ? 'text-rose-500'
+                  : 'text-emerald-600 dark:text-emerald-400'
+              }`}
+            >
               {formatSessionRemaining(user.sessionExp)}
             </span>
           </div>
@@ -548,10 +554,11 @@ export function SettingsApp({
               type="button"
               role="switch"
               aria-checked={pushConfig.wechatEnabled}
+              aria-label="切换微信推送"
               onClick={handleToggleWechat}
               className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
                 pushConfig.wechatEnabled
-                  ? 'bg-[#07C160]'
+                  ? 'bg-rose-500'
                   : isDark
                     ? 'bg-white/15'
                     : 'bg-slate-200'
@@ -575,7 +582,7 @@ export function SettingsApp({
                 type="button"
                 onClick={() => handleChannelChange('pushplus')}
                 className={`px-2.5 py-1 rounded-full transition-all ${
-                  pushConfig.channel === 'pushplus' ? 'bg-[#07C160] text-white shadow-sm' : muted
+                  pushConfig.channel === 'pushplus' ? 'bg-rose-500 text-white shadow-sm' : muted
                 }`}
               >
                 PushPlus
@@ -584,7 +591,7 @@ export function SettingsApp({
                 type="button"
                 onClick={() => handleChannelChange('wecom')}
                 className={`px-2.5 py-1 rounded-full transition-all ${
-                  pushConfig.channel === 'wecom' ? 'bg-[#07C160] text-white shadow-sm' : muted
+                  pushConfig.channel === 'wecom' ? 'bg-rose-500 text-white shadow-sm' : muted
                 }`}
               >
                 企业微信

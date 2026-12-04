@@ -3,7 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-val hasGoogleServices = file("google-services.json").exists()
+val localPreview = providers.gradleProperty("localPreview").isPresent
+val hasGoogleServices = !localPreview && file("google-services.json").exists()
 if (hasGoogleServices) {
     apply(plugin = "com.google.gms.google-services")
 }
@@ -23,6 +24,7 @@ android {
         versionName = "1.0.1"
 
         buildConfigField("boolean", "FIREBASE_CONFIGURED", hasGoogleServices.toString())
+        buildConfigField("boolean", "LOCAL_PREVIEW", "false")
         buildConfigField("String", "SITE_URL", "\"https://weiwei-lm-space.de5.net\"")
     }
 
@@ -38,6 +40,16 @@ android {
     }
 
     buildTypes {
+        if (localPreview) {
+            create("localPreview") {
+                initWith(getByName("debug"))
+                matchingFallbacks += "debug"
+                applicationIdSuffix = ".preview"
+                versionNameSuffix = "-local"
+                buildConfigField("boolean", "LOCAL_PREVIEW", "true")
+                buildConfigField("String", "SITE_URL", "\"http://127.0.0.1:8797\"")
+            }
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

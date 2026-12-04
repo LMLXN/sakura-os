@@ -86,6 +86,29 @@ export function computeCalendarDuration(startDateTimeStr: string, now: Date): Ca
   };
 }
 
+export interface ElapsedDuration {
+  days: number;
+  hours: number;
+  minutes: number;
+  seconds: number;
+}
+
+/**
+ * 严格按起止时间差计算累计天数 + 剩余时分秒
+ */
+export function computeElapsedDuration(startDateTimeStr: string, now: Date): ElapsedDuration {
+  const start = parseLocalDateTime(startDateTimeStr);
+  if (Number.isNaN(start.getTime()) || now <= start) {
+    return { days: 0, hours: 0, minutes: 0, seconds: 0 };
+  }
+  const totalSec = Math.floor((now.getTime() - start.getTime()) / 1000);
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const minutes = Math.floor((totalSec % 3600) / 60);
+  const seconds = totalSec % 60;
+  return { days, hours, minutes, seconds };
+}
+
 export function formatRelativeTime(timestampMs: number, nowMs = Date.now()): string {
   const diffSec = Math.max(0, Math.floor((nowMs - timestampMs) / 1000));
   if (diffSec < 60) return '刚刚';
@@ -124,4 +147,45 @@ export function formatSessionRemaining(expSec?: number): string {
   if (days > 0) return `${days} 天 ${hours} 小时`;
   const mins = Math.max(1, Math.floor((diffSec % 3600) / 60));
   return `${hours} 小时 ${mins} 分钟`;
+}
+
+export function computeMilestoneProgress(totalDays: number, daysLeft: number): number {
+  const safeTotal = Math.max(1, Math.floor(totalDays));
+  const safeLeft = Math.max(0, Math.floor(daysLeft));
+  if (safeLeft === 0) return 1;
+  return Math.min(1, Math.max(0.05, safeTotal / (safeTotal + safeLeft)));
+}
+
+const RAW_DEVICE_FILENAME_RE =
+  /^(?:\d{5,}|(?:img|dsc|pxl|vid|mvimg|pano|dcim|save|camera|screenshot|screenrecording|mmexport|wx_camera|wechatimg|microMsg|photo|image|video)[_\-\s]*\d[\w\-]*|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{12,})$/i;
+
+export function isRawDeviceFilename(title: string | null | undefined): boolean {
+  const trimmed = (title ?? '').trim();
+  if (!trimmed) return true;
+  const withoutExt = trimmed.replace(/\.(?:jpe?g|png|webp|heic|heif|gif|mp4|mov|m4v|webm)$/i, '').trim();
+  if (!withoutExt) return true;
+  return RAW_DEVICE_FILENAME_RE.test(withoutExt);
+}
+
+const GENERIC_GALLERY_LOCATIONS = new Set(['私密相册', '仅自己可见']);
+
+export function formatPhotoDisplayTitle(
+  title: string | null | undefined,
+  options?: { location?: string; takenDate?: string; fallback?: string; isVideo?: boolean }
+): { text: string; isFallback: boolean } {
+  const trimmed = (title ?? '').trim();
+  if (trimmed && !isRawDeviceFilename(trimmed)) {
+    return { text: trimmed, isFallback: false };
+  }
+  const loc = (options?.location ?? '').trim();
+  if (loc && !GENERIC_GALLERY_LOCATIONS.has(loc)) {
+    return { text: loc, isFallback: true };
+  }
+  if (options?.fallback) {
+    return { text: options.fallback, isFallback: true };
+  }
+  return {
+    text: options?.isVideo ? '纪念小短片' : '拍立得记忆',
+    isFallback: true
+  };
 }

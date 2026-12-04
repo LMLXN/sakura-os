@@ -156,7 +156,7 @@ export function WhisperWidget({
 
   return (
     <div
-      className={`${isDesktopLayout ? 'col-span-4' : 'col-span-2'} ${glassCard} backdrop-blur-xl border rounded-2xl p-4 sm:p-5 flex flex-col justify-between relative overflow-visible`}
+      className={`${isDesktopLayout ? 'col-span-4' : 'col-span-2'} ${glassCard} backdrop-blur-xl border rounded-2xl p-4 flex flex-col justify-between relative overflow-visible`}
     >
       <span className="washi-tape washi-sakura washi-dots">❀ SECRET LETTER ❀</span>
 
@@ -205,7 +205,7 @@ export function WhisperWidget({
       </div>
 
       {/* 中部手作信封盒 / 历史列表 / 拆封正文 */}
-      <div className="my-2.5 flex-1 flex flex-col justify-center">
+      <div className="my-2 flex-1 flex flex-col justify-center">
         {showHistory ? (
           <div className="space-y-2 max-h-40 overflow-y-auto pr-1 custom-scroll animate-fade-in">
             {whispers.length === 0 ? (
@@ -541,16 +541,31 @@ export function WhisperWidget({
           )
         ) : (
           <div
-            className={`p-3.5 rounded-xl dashed-border-inner flex flex-col justify-between ${
+            className={`flex-1 min-h-[126px] p-3.5 rounded-xl dashed-border-inner flex flex-col justify-between ${
               isDark ? 'bg-[#22101B]/65' : 'bg-[#FFF8FA]'
             } ${justUnsealedId === latestWhisper.id ? 'animate-unseal' : ''}`}
           >
-            <p className={`font-journal-display text-[13px] leading-relaxed font-medium ${strongText}`}>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <span className={`text-[10px] font-journal-display font-semibold tracking-wide ${mutedText}`}>
+                ✿ 置顶手账信笺
+              </span>
+              <span
+                className={`text-[9px] px-1.5 py-0.5 rounded-full border border-dashed font-medium ${
+                  isDark
+                    ? 'bg-pink-500/12 border-pink-300/25 text-pink-200'
+                    : 'bg-[#FFF0F4] border-[#F8C1D1] text-[#DE2B54]'
+                }`}
+              >
+                {latestWhisper.sealed ? '已拆封' : '悄悄话'}
+              </span>
+            </div>
+
+            <p className={`font-journal-display text-[13.5px] leading-relaxed font-medium my-auto py-1 ${strongText}`}>
               “{latestWhisper.content}”
             </p>
 
             <div
-              className={`flex items-center justify-between gap-2 mt-3 pt-2.5 border-t border-dashed ${
+              className={`flex items-center justify-between gap-2 mt-2 pt-2 border-t border-dashed ${
                 isDark ? 'border-pink-200/15' : 'border-[#EFC3D3]'
               }`}
             >

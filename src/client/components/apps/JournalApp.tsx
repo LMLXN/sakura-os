@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Heart, Loader2, MapPin, Send, Trash2, Upload, X } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { formatRelativeTime } from '../../lib/calendar';
@@ -74,6 +75,18 @@ export function JournalApp({
       pendingPhotos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
     };
   }, [pendingPhotos]);
+
+  useEffect(() => {
+    if (!lightboxUrl) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setLightboxUrl(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [lightboxUrl]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
@@ -342,171 +355,199 @@ export function JournalApp({
           这里还没有碎碎念，点击上方「写一条」记录你们的第一个日常吧 🌸
         </div>
       ) : (
-        moments.map((m) => {
-          const user = users[m.author];
-          const liked = m.likes.includes(currentUser);
-          return (
-            <article key={m.id} className={`rounded-[22px] border p-4 space-y-3 ${cardStyle}`}>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <UserAvatar
-                    user={user}
-                    className="w-9 h-9"
-                    textClassName="text-white font-semibold text-sm"
-                  />
-                  <div>
-                    <div className="text-sm font-bold">{user.name}</div>
-                    <div className={`text-[11px] flex items-center gap-1.5 ${muted}`}>
-                      <span>{formatRelativeTime(m.createdAt, nowMs)}</span>
-                      {m.location && (
-                        <>
-                          <span>·</span>
-                          <span className="flex items-center gap-0.5">
-                            <MapPin className="w-3 h-3" />
-                            {m.location}
-                          </span>
-                        </>
-                      )}
+        <div className="space-y-4 pt-1">
+          {moments.map((m, idx) => {
+            const user = users[m.author];
+            const liked = m.likes.includes(currentUser);
+            const gridCols =
+              m.media.length === 1
+                ? 'grid-cols-1 max-w-md'
+                : m.media.length === 2
+                  ? 'grid-cols-2'
+                  : 'grid-cols-3';
+            return (
+              <article
+                key={m.id}
+                className={`rounded-[22px] border p-4 space-y-2.5 relative overflow-visible ${cardStyle}`}
+              >
+                <span
+                  className={`washi-tape ${
+                    idx % 2 === 0 ? 'washi-sakura washi-dots' : 'washi-peach washi-gingham'
+                  } !w-12 !h-2.5 !px-0 !-top-1.5`}
+                  aria-hidden="true"
+                />
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <UserAvatar
+                      user={user}
+                      className="w-9 h-9"
+                      textClassName="text-white font-semibold text-sm"
+                    />
+                    <div>
+                      <div className="text-sm font-bold">{user.name}</div>
+                      <div className={`text-[11px] flex items-center gap-1.5 ${muted}`}>
+                        <span>{formatRelativeTime(m.createdAt, nowMs)}</span>
+                        {m.location && (
+                          <>
+                            <span>·</span>
+                            <span className="flex items-center gap-0.5">
+                              <MapPin className="w-3 h-3" />
+                              {m.location}
+                            </span>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
-                {m.author === currentUser && (
-                  <button
-                    type="button"
-                    onClick={() => void handleDeleteMoment(m.id)}
-                    className={`p-1.5 rounded-full opacity-55 hover:opacity-100 hover:text-rose-500 transition ${muted}`}
-                    title="删除碎碎念"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-
-              <p className="text-[13.5px] leading-relaxed whitespace-pre-wrap">{m.content}</p>
-
-              {m.media.length > 0 && (
-                <div className={`grid gap-2.5 ${m.media.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
-                  {m.media.map((p) => (
+                  {m.author === currentUser && (
                     <button
-                      key={p.id}
                       type="button"
-                      onClick={() => setLightboxUrl(p.originalUrl)}
-                      className={`p-1 rounded-[20px] border overflow-hidden text-left ${
-                        isDark ? 'journal-polaroid-dark' : 'journal-polaroid-light'
-                      }`}
+                      onClick={() => void handleDeleteMoment(m.id)}
+                      aria-label="删除碎碎念"
+                      className={`p-1.5 rounded-full opacity-75 hover:opacity-100 hover:bg-rose-500/12 hover:text-rose-500 transition ${muted}`}
+                      title="删除碎碎念"
                     >
-                      <div
-                        className={`w-full rounded-[15px] overflow-hidden ${
-                          m.media.length === 1 ? 'aspect-[16/10]' : 'aspect-[4/3]'
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {m.content && (
+                  <p className="text-[13.5px] leading-relaxed whitespace-pre-wrap">{m.content}</p>
+                )}
+
+                {m.media.length > 0 && (
+                  <div className={`grid gap-2 ${gridCols}`}>
+                    {m.media.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setLightboxUrl(p.originalUrl)}
+                        className={`p-1 pb-2 rounded-[18px] border overflow-hidden text-left transition-transform hover:-translate-y-0.5 ${
+                          isDark ? 'journal-polaroid-dark' : 'journal-polaroid-light'
                         }`}
                       >
-                        <img
-                          src={p.thumbUrl}
-                          alt={p.title || 'moment'}
-                          loading="lazy"
-                          decoding="async"
-                          className="w-full h-full object-cover hover:scale-[1.02] transition-transform"
-                        />
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              )}
+                        <div
+                          className={`w-full rounded-[13px] overflow-hidden ${
+                            m.media.length === 1 ? 'aspect-[16/10]' : 'aspect-[4/3]'
+                          }`}
+                        >
+                          <img
+                            src={p.thumbUrl}
+                            alt={p.title || '碎碎念照片'}
+                            loading="lazy"
+                            decoding="async"
+                            className="w-full h-full object-cover object-[50%_22%] hover:scale-[1.03] transition-transform duration-300"
+                          />
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
 
-              <div
-                className={`flex items-center justify-between pt-2 border-t border-dashed ${
-                  isDark ? 'border-pink-200/15' : 'border-[#EFC3D3]'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => void toggleLike(m.id)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all active:scale-90 ${
-                    liked
-                      ? 'bg-rose-500/15 text-rose-500'
-                      : isDark
-                        ? 'bg-white/6 text-pink-200/70'
-                        : 'bg-[#FFF2EC] text-[#7D5C6B]'
-                  }`}
-                >
-                  <Heart className={`w-3.5 h-3.5 ${liked ? 'fill-rose-500 text-rose-500' : ''}`} />
-                  <span className="tabular-nums">{m.likes.length || '喜欢'}</span>
-                </button>
-                <span className={`text-[11px] ${muted}`}>{m.comments.length} 条回复</span>
-              </div>
-
-              {m.comments.length > 0 && (
                 <div
-                  className={`rounded-2xl p-3 space-y-2 border border-dashed ${
-                    isDark
-                      ? 'bg-[#22101B]/65 border-pink-200/15'
-                      : 'bg-[#FFF4EE]/75 border-[#F2C7D6]'
+                  className={`flex items-center justify-between pt-2 border-t border-dashed ${
+                    isDark ? 'border-pink-200/15' : 'border-[#EFC3D3]'
                   }`}
                 >
-                  {m.comments.map((c) => (
-                    <div key={c.id} className="text-xs flex items-baseline justify-between gap-2">
-                      <div>
-                        <span className="font-semibold text-rose-500 mr-1.5">
-                          {users[c.author].name}：
-                        </span>
-                        <span>{c.content}</span>
-                      </div>
-                      <span className={`text-[10px] shrink-0 ${muted}`}>
-                        {formatRelativeTime(c.createdAt, nowMs)}
-                      </span>
-                    </div>
-                  ))}
+                  <button
+                    type="button"
+                    onClick={() => void toggleLike(m.id)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all active:scale-90 ${
+                      liked
+                        ? 'bg-rose-500/15 text-rose-500'
+                        : isDark
+                          ? 'bg-white/6 text-pink-200/70'
+                          : 'bg-[#FFF2EC] text-[#7D5C6B]'
+                    }`}
+                  >
+                    <Heart className={`w-3.5 h-3.5 ${liked ? 'fill-rose-500 text-rose-500' : ''}`} />
+                    <span className="tabular-nums">{m.likes.length || '喜欢'}</span>
+                  </button>
+                  <span className={`text-[11px] ${muted}`}>{m.comments.length} 条回复</span>
                 </div>
-              )}
 
-              <div className="flex items-center gap-2">
-                <input
-                  value={commentDrafts[m.id] || ''}
-                  onChange={(e) =>
-                    setCommentDrafts((prev) => ({ ...prev, [m.id]: e.target.value }))
-                  }
-                  onKeyDown={(e) => e.key === 'Enter' && void handleAddComment(m.id)}
-                  placeholder="回复一句…"
-                  className={`flex-1 text-xs px-3.5 py-2 rounded-full border outline-none ${
-                    isDark
-                      ? 'bg-black/20 border-pink-200/15 text-pink-50 placeholder:text-pink-200/35'
-                      : 'bg-white border-rose-100 text-slate-800'
-                  }`}
-                />
-                <button
-                  type="button"
-                  onClick={() => void handleAddComment(m.id)}
-                  className="p-2 rounded-full bg-rose-500 text-white active:scale-90 transition-transform"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </article>
-          );
-        })
+                {m.comments.length > 0 && (
+                  <div
+                    className={`rounded-2xl p-3 space-y-2 border border-dashed ${
+                      isDark
+                        ? 'bg-[#22101B]/65 border-pink-200/15'
+                        : 'bg-[#FFF4EE]/75 border-[#F2C7D6]'
+                    }`}
+                  >
+                    {m.comments.map((c) => (
+                      <div key={c.id} className="text-xs flex items-baseline justify-between gap-2">
+                        <div>
+                          <span className="font-semibold text-rose-500 mr-1.5">
+                            {users[c.author].name}：
+                          </span>
+                          <span>{c.content}</span>
+                        </div>
+                        <span className={`text-[10px] shrink-0 ${muted}`}>
+                          {formatRelativeTime(c.createdAt, nowMs)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2">
+                  <input
+                    value={commentDrafts[m.id] || ''}
+                    onChange={(e) =>
+                      setCommentDrafts((prev) => ({ ...prev, [m.id]: e.target.value }))
+                    }
+                    onKeyDown={(e) => e.key === 'Enter' && void handleAddComment(m.id)}
+                    placeholder="回复一句…"
+                    className={`flex-1 text-xs px-3.5 py-2 rounded-full border outline-none ${
+                      isDark
+                        ? 'bg-black/20 border-pink-200/15 text-pink-50 placeholder:text-pink-200/35'
+                        : 'bg-white border-rose-100 text-slate-800'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleAddComment(m.id)}
+                    aria-label="发送回复"
+                    className="p-2 rounded-full bg-rose-500 text-white active:scale-90 transition-transform"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
       )}
 
       {/* 原图全屏毛玻璃预览 */}
-      {lightboxUrl && (
-        <div
-          onClick={() => setLightboxUrl(null)}
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xl flex items-center justify-center p-4 animate-fade-in"
-        >
-          <button
-            type="button"
+      {lightboxUrl &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="原图预览"
             onClick={() => setLightboxUrl(null)}
-            className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center"
+            className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-xl flex items-center justify-center p-4 animate-fade-in"
           >
-            <X className="w-4 h-4" />
-          </button>
-          <img
-            src={lightboxUrl}
-            alt="original"
-            onClick={(e) => e.stopPropagation()}
-            className="max-w-full max-h-[85vh] rounded-2xl object-contain shadow-2xl"
-          />
-        </div>
-      )}
+            <button
+              type="button"
+              onClick={() => setLightboxUrl(null)}
+              aria-label="关闭窗口"
+              className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <img
+              src={lightboxUrl}
+              alt="original"
+              onClick={(e) => e.stopPropagation()}
+              className="max-w-full max-h-[85vh] rounded-2xl object-contain shadow-2xl"
+            />
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

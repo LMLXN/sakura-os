@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   Download,
@@ -14,6 +15,7 @@ import {
   X
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
+import { formatPhotoDisplayTitle } from '../../lib/calendar';
 import { uploadMediaToR2 } from '../../lib/mediaUpload';
 import { ErrorRetryCard, GallerySkeleton } from '../Skeletons';
 import type {
@@ -134,6 +136,18 @@ export function GalleryApp({
   useEffect(() => {
     void fetchGallery(scope, tab, 0, false);
   }, [scope, tab, fetchGallery]);
+
+  useEffect(() => {
+    if (!selectedItem) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setSelectedItem(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [selectedItem]);
 
   const handleToggleUploadPanel = () => {
     if (uploadBatch) return;
@@ -661,73 +675,82 @@ export function GalleryApp({
       ) : (
         <>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5 pt-1.5">
-            {items.map((item, idx) => (
-              <div
-                key={item.id}
-                onClick={() => setSelectedItem(item)}
-                className={`group relative rounded-[22px] border p-1.5 pb-2.5 flex flex-col cursor-pointer transition-all hover:-translate-y-0.5 active:scale-95 ${
-                  isDark ? 'journal-polaroid-dark' : 'journal-polaroid-light'
-                }`}
-              >
-                <span
-                  className={`washi-tape ${
-                    idx % 2 === 0 ? 'washi-sakura' : 'washi-peach'
-                  } !w-10 !h-2.5 !px-0 !-top-1.5`}
-                  aria-hidden="true"
-                />
-                <div className="relative aspect-[4/3] w-full rounded-[16px] overflow-hidden bg-rose-50/60 dark:bg-black/25">
-                  {item.thumbUrl ? (
-                    <img
-                      src={item.thumbUrl}
-                      alt={item.title}
-                      loading="lazy"
-                      decoding="async"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full bg-gradient-to-br from-rose-400/80 via-pink-500/75 to-fuchsia-600/80 flex flex-col items-center justify-center text-white gap-1.5">
-                      <Film className="w-7 h-7 opacity-90" />
-                      <span className="text-[10px] opacity-85">短视频原件</span>
-                    </div>
-                  )}
-
-                  <div className="absolute top-2 inset-x-2 flex items-center justify-between gap-1">
-                    {item.mediaType === 'video' ? (
-                      <span className="px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-md text-white text-[10px] font-medium flex items-center gap-1 tabular-nums">
-                        <Play className="w-2.5 h-2.5 fill-white" />
-                        {formatDuration(item.durationSec)}
-                      </span>
+            {items.map((item, idx) => {
+              const caption = formatPhotoDisplayTitle(item.title, {
+                location: item.location,
+                takenDate: item.takenDate,
+                isVideo: item.mediaType === 'video'
+              });
+              return (
+                <div
+                  key={item.id}
+                  onClick={() => setSelectedItem(item)}
+                  className={`group relative rounded-[22px] border p-1.5 pb-2.5 flex flex-col cursor-pointer transition-all hover:-translate-y-0.5 active:scale-95 ${
+                    isDark ? 'journal-polaroid-dark' : 'journal-polaroid-light'
+                  }`}
+                >
+                  <span
+                    className={`washi-tape ${
+                      idx % 2 === 0 ? 'washi-sakura' : 'washi-peach'
+                    } !w-10 !h-2.5 !px-0 !-top-1.5`}
+                    aria-hidden="true"
+                  />
+                  <div className="relative aspect-[4/3] w-full rounded-[16px] overflow-hidden bg-rose-50/60 dark:bg-black/25">
+                    {item.thumbUrl ? (
+                      <img
+                        src={item.thumbUrl}
+                        alt={caption.text}
+                        loading="lazy"
+                        decoding="async"
+                        className="w-full h-full object-cover object-[50%_22%] group-hover:scale-[1.03] transition-transform duration-300"
+                      />
                     ) : (
-                      <span className="px-2 py-0.5 rounded-full bg-black/35 backdrop-blur-md text-white/95 text-[9px] font-medium">
-                        {item.thumbSizeBytes > 0 ? 'WebP + 原图' : '无损原图'}
-                      </span>
+                      <div className="w-full h-full bg-gradient-to-br from-rose-400/80 via-pink-500/75 to-fuchsia-600/80 flex flex-col items-center justify-center text-white gap-1.5">
+                        <Film className="w-7 h-7 opacity-90" />
+                        <span className="text-[10px] opacity-85">短视频原件</span>
+                      </div>
                     )}
 
-                    <div className="flex items-center gap-1">
-                      {item.visibility === 'private' && (
-                        <span className="px-1.5 py-0.5 rounded-full bg-black/50 backdrop-blur-md text-white text-[9px] font-medium inline-flex items-center gap-0.5">
-                          <Lock className="w-2.5 h-2.5" />
-                          <span>仅自己</span>
-                        </span>
-                      )}
-                      {item.favorite && (
-                        <span className="w-6 h-6 rounded-full bg-white/85 flex items-center justify-center shadow-sm">
-                          <Heart className="w-3 h-3 fill-rose-500 text-rose-500" />
-                        </span>
-                      )}
+                    <div className="absolute top-2 inset-x-2 flex items-center justify-between gap-1">
+                      <div>
+                        {item.mediaType === 'video' && (
+                          <span className="px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-md text-white text-[10px] font-medium flex items-center gap-1 tabular-nums">
+                            <Play className="w-2.5 h-2.5 fill-white" />
+                            {formatDuration(item.durationSec)}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1">
+                        {item.visibility === 'private' && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-black/50 backdrop-blur-md text-white text-[9px] font-medium inline-flex items-center gap-0.5">
+                            <Lock className="w-2.5 h-2.5" />
+                            <span>仅自己</span>
+                          </span>
+                        )}
+                        {item.favorite && (
+                          <span className="w-6 h-6 rounded-full bg-white/85 flex items-center justify-center shadow-sm">
+                            <Heart className="w-3 h-3 fill-rose-500 text-rose-500" />
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                {/* 拍立得底部留白手账题注区 */}
-                <div className="px-1.5 pt-2 flex items-center justify-between gap-1.5">
-                  <div className="font-journal-display text-xs font-bold truncate">
-                    {item.title || '未命名回忆'}
+                  {/* 拍立得底部留白手账题注区 */}
+                  <div className="px-1.5 pt-2 flex items-center justify-between gap-1.5">
+                    <div
+                      className={`font-journal-display text-xs truncate ${
+                        caption.isFallback ? `font-medium ${muted}` : 'font-bold'
+                      }`}
+                    >
+                      {caption.text}
+                    </div>
+                    <div className={`text-[10px] tabular-nums shrink-0 ${muted}`}>{item.takenDate}</div>
                   </div>
-                  <div className={`text-[10px] tabular-nums shrink-0 ${muted}`}>{item.takenDate}</div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           {hasMore && (
@@ -749,145 +772,172 @@ export function GalleryApp({
         </>
       )}
 
-      {/* 全屏毛玻璃 Lightbox */}
-      {selectedItem && (
-        <div
-          onClick={() => setSelectedItem(null)}
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xl flex flex-col items-center justify-between pt-[calc(1rem+var(--safe-top))] pb-[calc(1rem+var(--safe-bottom))] px-4 sm:p-6 animate-fade-in"
-        >
+      {/* 全屏毛玻璃 Lightbox（Portal 渲染至 body，避免被弹窗 transform 裁剪） */}
+      {selectedItem &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl flex items-center justify-between text-white"
+            role="dialog"
+            aria-modal="true"
+            aria-label="相册大图预览"
+            onClick={() => setSelectedItem(null)}
+            className="fixed inset-0 z-[60] bg-black/82 backdrop-blur-xl flex flex-col items-center justify-between pt-[calc(1rem+var(--safe-top))] pb-[calc(1rem+var(--safe-bottom))] px-4 sm:p-6 animate-fade-in"
           >
-            <div className="min-w-0 pr-3">
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm font-bold truncate">{selectedItem.title || '未命名回忆'}</h3>
-                <span className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-medium inline-flex items-center gap-1 shrink-0">
-                  {selectedItem.visibility === 'private' ? (
-                    <>
-                      <Lock className="w-2.5 h-2.5" />
-                      <span>仅自己可见</span>
-                    </>
-                  ) : (
-                    <>
-                      <Users className="w-2.5 h-2.5" />
-                      <span>双方都可见</span>
-                    </>
-                  )}
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-2xl flex items-center justify-between text-white"
+            >
+              <div className="min-w-0 pr-3">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-bold truncate">
+                    {
+                      formatPhotoDisplayTitle(selectedItem.title, {
+                        location: selectedItem.location,
+                        takenDate: selectedItem.takenDate,
+                        isVideo: selectedItem.mediaType === 'video'
+                      }).text
+                    }
+                  </h3>
+                  <span className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-medium inline-flex items-center gap-1 shrink-0">
+                    {selectedItem.visibility === 'private' ? (
+                      <>
+                        <Lock className="w-2.5 h-2.5" />
+                        <span>仅自己可见</span>
+                      </>
+                    ) : (
+                      <>
+                        <Users className="w-2.5 h-2.5" />
+                        <span>双方都可见</span>
+                      </>
+                    )}
+                  </span>
+                </div>
+                <p className="text-[11px] text-white/70 truncate mt-0.5">
+                  {selectedItem.takenDate}
+                  {selectedItem.location ? ` · ${selectedItem.location}` : ''} · 上传者：
+                  {users[selectedItem.author].name}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedItem(null)}
+                aria-label="关闭窗口"
+                className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-2xl max-h-[65vh] aspect-[16/10] rounded-[24px] overflow-hidden shadow-2xl border border-white/15 relative bg-black flex items-center justify-center"
+            >
+              {selectedItem.mediaType === 'video' ? (
+                <video
+                  key={selectedItem.id}
+                  src={selectedItem.originalUrl}
+                  poster={selectedItem.thumbUrl || undefined}
+                  controls
+                  autoPlay
+                  playsInline
+                  className="w-full h-full object-contain"
+                />
+              ) : (
+                <img
+                  src={selectedItem.thumbUrl || selectedItem.originalUrl}
+                  alt={
+                    formatPhotoDisplayTitle(selectedItem.title, {
+                      location: selectedItem.location,
+                      takenDate: selectedItem.takenDate
+                    }).text
+                  }
+                  className="w-full h-full object-contain"
+                />
+              )}
+            </div>
+
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-2xl px-4 py-3 rounded-[22px] bg-white/12 backdrop-blur-2xl border border-white/20 text-white flex flex-wrap items-center justify-between gap-3"
+            >
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <span className="px-2.5 py-1 rounded-full bg-white/15 border border-white/20 font-medium">
+                  {selectedItem.mediaType === 'video'
+                    ? '原画视频流'
+                    : selectedItem.thumbSizeBytes > 0
+                      ? 'WebP + 原图'
+                      : '无损原图'}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-rose-500/30 border border-rose-300/30">
+                  {selectedItem.mediaType === 'video'
+                    ? '极速展示：Range 分片流'
+                    : selectedItem.thumbSizeBytes > 0
+                      ? `极速展示：${formatBytes(selectedItem.thumbSizeBytes)} WebP`
+                      : '原图直出'}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-white/10">
+                  R2 无损原件：{formatBytes(selectedItem.originalSizeBytes)}{' '}
+                  {formatFileKind(selectedItem.mimeType, selectedItem.mediaType)}
                 </span>
               </div>
-              <p className="text-[11px] text-white/70 truncate mt-0.5">
-                {selectedItem.takenDate}
-                {selectedItem.location ? ` · ${selectedItem.location}` : ''} · 上传者：
-                {users[selectedItem.author].name}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setSelectedItem(null)}
-              className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
 
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl max-h-[65vh] aspect-[16/10] rounded-[24px] overflow-hidden shadow-2xl border border-white/15 relative bg-black flex items-center justify-center"
-          >
-            {selectedItem.mediaType === 'video' ? (
-              <video
-                key={selectedItem.id}
-                src={selectedItem.originalUrl}
-                poster={selectedItem.thumbUrl || undefined}
-                controls
-                autoPlay
-                playsInline
-                className="w-full h-full object-contain"
-              />
-            ) : (
-              <img
-                src={selectedItem.thumbUrl || selectedItem.originalUrl}
-                alt={selectedItem.title}
-                className="w-full h-full object-contain"
-              />
-            )}
-          </div>
-
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl px-4 py-3 rounded-[22px] bg-white/12 backdrop-blur-2xl border border-white/20 text-white flex flex-wrap items-center justify-between gap-3"
-          >
-            <div className="flex flex-wrap items-center gap-2 text-[11px]">
-              <span className="px-2.5 py-1 rounded-full bg-rose-500/30 border border-rose-300/30">
-                {selectedItem.mediaType === 'video'
-                  ? '极速展示：Range 分片流'
-                  : selectedItem.thumbSizeBytes > 0
-                    ? `极速展示：${formatBytes(selectedItem.thumbSizeBytes)} WebP`
-                    : '原图直出'}
-              </span>
-              <span className="px-2.5 py-1 rounded-full bg-white/10">
-                R2 无损原件：{formatBytes(selectedItem.originalSizeBytes)}{' '}
-                {formatFileKind(selectedItem.mimeType, selectedItem.mediaType)}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {selectedItem.author === currentUser && (
+              <div className="flex flex-wrap items-center gap-2">
+                {selectedItem.author === currentUser && (
+                  <button
+                    type="button"
+                    disabled={updatingVisibilityId === selectedItem.id}
+                    onClick={() => void handleToggleVisibility(selectedItem)}
+                    className="px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-[11px] font-medium inline-flex items-center gap-1 active:scale-95 transition-all disabled:opacity-50"
+                  >
+                    {selectedItem.visibility === 'private' ? (
+                      <>
+                        <Users className="w-3.5 h-3.5" />
+                        <span>改为双方可见</span>
+                      </>
+                    ) : (
+                      <>
+                        <Lock className="w-3.5 h-3.5" />
+                        <span>改为仅自己可见</span>
+                      </>
+                    )}
+                  </button>
+                )}
                 <button
                   type="button"
-                  disabled={updatingVisibilityId === selectedItem.id}
-                  onClick={() => void handleToggleVisibility(selectedItem)}
-                  className="px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-[11px] font-medium inline-flex items-center gap-1 active:scale-95 transition-all disabled:opacity-50"
+                  onClick={() => void toggleFavorite(selectedItem.id)}
+                  className="p-2 rounded-full bg-white/15 hover:bg-white/25 active:scale-90 transition-transform"
+                  title="加入精选集"
                 >
-                  {selectedItem.visibility === 'private' ? (
-                    <>
-                      <Users className="w-3.5 h-3.5" />
-                      <span>改为双方可见</span>
-                    </>
-                  ) : (
-                    <>
-                      <Lock className="w-3.5 h-3.5" />
-                      <span>改为仅自己可见</span>
-                    </>
-                  )}
+                  <Heart
+                    className={`w-4 h-4 ${
+                      selectedItem.favorite ? 'fill-rose-400 text-rose-400' : 'text-white'
+                    }`}
+                  />
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => void toggleFavorite(selectedItem.id)}
-                className="p-2 rounded-full bg-white/15 hover:bg-white/25 active:scale-90 transition-transform"
-                title="加入精选集"
-              >
-                <Heart
-                  className={`w-4 h-4 ${
-                    selectedItem.favorite ? 'fill-rose-400 text-rose-400' : 'text-white'
-                  }`}
-                />
-              </button>
-              <button
-                type="button"
-                disabled={deletingId === selectedItem.id}
-                onClick={() => void handleDelete(selectedItem.id)}
-                className="p-2 rounded-full bg-white/15 hover:bg-rose-500/80 active:scale-90 transition-all disabled:opacity-50"
-                title="删除媒体"
-              >
-                <Trash2 className="w-4 h-4 text-white" />
-              </button>
-              <a
-                href={selectedItem.downloadUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                download
-                className="px-4 py-2 rounded-full bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold flex items-center gap-1.5 active:scale-95 transition-all"
-              >
-                <Download className="w-3.5 h-3.5" />
-                查看 / 下载无损原件
-              </a>
+                <button
+                  type="button"
+                  disabled={deletingId === selectedItem.id}
+                  onClick={() => void handleDelete(selectedItem.id)}
+                  className="p-2 rounded-full bg-white/15 hover:bg-rose-500/80 active:scale-90 transition-all disabled:opacity-50"
+                  title="删除媒体"
+                >
+                  <Trash2 className="w-4 h-4 text-white" />
+                </button>
+                <a
+                  href={selectedItem.downloadUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  download
+                  className="px-4 py-2 rounded-full bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold flex items-center gap-1.5 active:scale-95 transition-all"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  查看 / 下载无损原件
+                </a>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

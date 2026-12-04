@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "dev:worker": "wrangler dev",
+    "preview:synced": "node scripts/preview-synced.mjs",
     "build": "vite build",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.worker.json --noEmit",
     "db:migrate:local": "wrangler d1 migrations apply sakura-os-db --local",

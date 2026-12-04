@@ -7,12 +7,12 @@ import {
   Heart,
   Moon,
   Package,
-  Palette,
   RefreshCw,
   ShieldCheck,
   Sun,
   X
 } from 'lucide-react';
+import { formatPhotoDisplayTitle } from './lib/calendar';
 import {
   ApiError,
   apiFetch,
@@ -169,6 +169,7 @@ export default function App() {
   const [nowDate, setNowDate] = useState<Date>(() => new Date());
   const [actionToast, setActionToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const modalScrollRef = useRef<HTMLDivElement | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setActionToast(msg);
@@ -721,7 +722,7 @@ export default function App() {
   const renderWidgets = (desktopLayout: boolean) => {
     if (!data) return null;
     return (
-      <div className={desktopLayout ? 'grid grid-cols-12 gap-5 pt-2' : 'grid grid-cols-2 gap-4 pt-2'}>
+      <div className={desktopLayout ? 'grid grid-cols-12 gap-4 pt-1' : 'grid grid-cols-2 gap-4 pt-2'}>
         <LoveClockWidget
           anniversary={data.anniversary}
           nowDate={nowDate}
@@ -778,6 +779,38 @@ export default function App() {
     void fetchBootstrap();
   }, [fetchBootstrap]);
 
+  const handleDockAppClick = useCallback(
+    (appId: AppId) => {
+      if (activeApp === appId) {
+        closeAppModal();
+      } else {
+        setActiveApp(appId);
+      }
+    },
+    [activeApp, closeAppModal]
+  );
+
+  // 弹窗开启时：绑定 Esc 关闭、锁定底层页面滚动，并在切换应用时复位弹窗滚动条
+  useEffect(() => {
+    if (!activeApp) return;
+    if (modalScrollRef.current) {
+      modalScrollRef.current.scrollTop = 0;
+    }
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        closeAppModal();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [activeApp, closeAppModal]);
+
   const renderPolaroidSection = () => {
     if (!data) return null;
     const slots = [0, 1, 2];
@@ -793,7 +826,7 @@ export default function App() {
       <section
         className={`w-full ${glassCard} backdrop-blur-xl border rounded-2xl p-5 md:p-6 flex flex-col gap-4 relative overflow-visible mt-6`}
       >
-        <span className="washi-tape washi-sakura washi-dots !left-1/3 !translate-x-0 !rotate-1">
+        <span className="washi-tape washi-sakura washi-dots !rotate-0">
           POLAROID MEMORY SCRAPBOOK
         </span>
 
@@ -818,6 +851,13 @@ export default function App() {
           {slots.map((slotIdx) => {
             const photo = data.recentPolaroids?.[slotIdx];
             const tape = tapeStyles[slotIdx];
+            const caption = photo
+              ? formatPhotoDisplayTitle(photo.title, {
+                  location: photo.location,
+                  takenDate: photo.takenDate,
+                  fallback: '甜蜜纪念碎片 ✨'
+                })
+              : null;
             return (
               <button
                 key={photo ? photo.id : `empty-${slotIdx}`}
@@ -842,9 +882,9 @@ export default function App() {
                   {photo ? (
                     <img
                       src={photo.thumbUrl}
-                      alt={photo.title || '拍立得回忆'}
+                      alt={caption?.text || '拍立得回忆'}
                       loading="lazy"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                      className="w-full h-full object-cover object-[50%_22%] group-hover:scale-105 transition-transform duration-500"
                     />
                   ) : (
                     <div
@@ -866,8 +906,12 @@ export default function App() {
                 </div>
 
                 <div className="flex items-center justify-between gap-2 px-0.5">
-                  <span className={`font-journal-display text-sm font-bold truncate ${strongText}`}>
-                    {photo ? photo.title || '甜蜜纪念碎片 ✨' : '待贴入的拍立得角落'}
+                  <span
+                    className={`font-journal-display text-sm font-bold truncate ${
+                      caption?.isFallback ? mutedText : strongText
+                    }`}
+                  >
+                    {photo ? caption?.text : '待贴入的拍立得角落'}
                   </span>
                   <span
                     className={`text-[10px] px-1.5 py-0.5 rounded border shrink-0 tabular-nums ${
@@ -995,7 +1039,7 @@ export default function App() {
 
       {/* 底部轻量 Toast 提示 */}
       {actionToast && (
-        <div className="fixed bottom-[calc(6rem+var(--safe-bottom))] sm:bottom-8 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full bg-slate-900/90 text-white text-xs font-medium shadow-lg backdrop-blur-md animate-fade-in whitespace-nowrap max-w-[90vw] truncate">
+        <div className="fixed bottom-[calc(6rem+var(--safe-bottom))] sm:bottom-20 left-1/2 -translate-x-1/2 z-[70] px-4 py-2 rounded-full bg-slate-900/90 text-white text-xs font-medium shadow-lg backdrop-blur-md animate-fade-in whitespace-nowrap max-w-[90vw] truncate">
           {actionToast}
         </div>
       )}
@@ -1046,7 +1090,8 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setIsDark((v) => !v)}
-                aria-label="切换浅色/深色主题"
+                aria-label="切换浅色/暗夜手账主题"
+                title="切换浅色/暗夜手账主题"
                 className={`w-9 h-9 rounded-full flex items-center justify-center backdrop-blur-xl border active:scale-95 transition-transform ${
                   isDark
                     ? 'journal-card-dark text-pink-100'
@@ -1132,6 +1177,9 @@ export default function App() {
               className="fixed inset-0 z-40 flex flex-col justify-end bg-black/28 backdrop-blur-[2px]"
             >
               <div
+                role="dialog"
+                aria-modal="true"
+                aria-label={activeAppMeta?.label ?? '应用窗口'}
                 onClick={(e) => e.stopPropagation()}
                 className={`h-[88vh] max-h-[calc(100dvh-var(--safe-top)-1rem)] w-full max-w-[520px] mx-auto rounded-t-[32px] flex flex-col overflow-hidden border-t shadow-2xl animate-sheet ${
                   isDark
@@ -1164,6 +1212,8 @@ export default function App() {
                     <button
                       type="button"
                       onClick={closeAppModal}
+                      aria-label="关闭窗口"
+                      title="关闭窗口"
                       className={`w-7 h-7 rounded-full flex items-center justify-center active:scale-90 transition-transform ${
                         isDark ? 'bg-white/10 text-pink-100' : 'bg-rose-100/80 text-rose-600'
                       }`}
@@ -1173,8 +1223,21 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="flex-1 overflow-y-auto p-4 pb-[calc(1rem+var(--safe-bottom))] custom-scroll">
-                  {renderActiveAppContent()}
+                <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+                  <div
+                    ref={modalScrollRef}
+                    className="flex-1 overflow-y-auto px-4 pt-4 pb-[calc(2.5rem+var(--safe-bottom))] modal-scroll"
+                  >
+                    {renderActiveAppContent()}
+                  </div>
+                  <div
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute inset-x-0 bottom-0 h-8 z-10 bg-gradient-to-t ${
+                      isDark
+                        ? 'from-[#281421] via-[#281421]/78 to-transparent'
+                        : 'from-[#FFFBF6] via-[#FFFBF6]/80 to-transparent'
+                    }`}
+                  />
                 </div>
               </div>
             </div>
@@ -1184,9 +1247,9 @@ export default function App() {
         /* ================================================================== */
         /* 视口 B: macOS 桌面端 (>= 768px) — Variant 2 手作胶带手账布局           */
         /* ================================================================== */
-        <main className="relative z-10 max-w-6xl mx-auto px-5 pb-28 pt-5">
+        <main className="relative z-10 max-w-6xl mx-auto px-5 pb-28 pt-3.5">
           <header
-            className={`mb-7 h-14 px-4 rounded-2xl backdrop-blur-md border flex items-center justify-between gap-3 text-xs relative ${
+            className={`mb-5 h-[52px] px-4 rounded-2xl backdrop-blur-md border flex items-center justify-between gap-3 text-xs relative ${
               isDark
                 ? 'journal-card-dark text-pink-100'
                 : 'journal-card-light border-[#EED9CC] text-[#3D2430]'
@@ -1240,14 +1303,16 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setIsDark((v) => !v)}
-                className={`px-2.5 py-1 rounded-full flex items-center gap-1 font-semibold transition-all active:scale-95 border text-[11px] ${
+                title="切换浅色/暗夜手账主题"
+                aria-label="切换浅色/暗夜手账主题"
+                className={`px-2.5 py-1 rounded-full flex items-center gap-1.5 font-semibold transition-all active:scale-95 border text-[11px] ${
                   isDark
-                    ? 'bg-white/10 border-pink-200/18 text-pink-100'
-                    : 'bg-[#FFF5F8] border-[#FCD2DE] text-[#DE2B54]'
+                    ? 'bg-white/10 hover:bg-white/15 border-pink-200/18 text-pink-100'
+                    : 'bg-[#FFF5F8] hover:bg-[#FFE4EC] border-[#FCD2DE] text-[#DE2B54]'
                 }`}
               >
-                {isDark ? <Moon className="w-3.5 h-3.5" /> : <Palette className="w-3.5 h-3.5" />}
-                <span>{isDark ? '暗夜莓果' : '和纸粉 · 手账体'}</span>
+                {isDark ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
+                <span>{isDark ? '暗夜莓果' : '浅色手账'}</span>
               </button>
 
               <button
@@ -1284,7 +1349,7 @@ export default function App() {
           {renderWidgets(true)}
 
           {/* Section 3: 奶油手账百宝箱（5 张居中垂直手账卡 + 真实数据统计） */}
-          <section className="mt-7 flex flex-col gap-3">
+          <section className="mt-5 flex flex-col gap-2.5">
             <div className="flex items-center justify-between px-1">
               <div className="flex items-center gap-1.5">
                 <Package className="w-4 h-4 text-[#DE2B54]" />
@@ -1303,7 +1368,7 @@ export default function App() {
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 pt-1">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5 pt-1">
               {dockApps.map((app) => {
                 const Icon = app.icon;
                 return (
@@ -1311,23 +1376,23 @@ export default function App() {
                     key={app.id}
                     type="button"
                     onClick={() => setActiveApp(app.id)}
-                    className={`${glassCard} backdrop-blur-xl border rounded-2xl p-4 flex flex-col items-center text-center hover:-translate-y-1 active:scale-[0.98] transition-all relative overflow-visible group`}
+                    className={`${glassCard} backdrop-blur-xl border rounded-2xl p-3.5 flex flex-col items-center text-center hover:-translate-y-1 active:scale-[0.98] transition-all relative overflow-visible group`}
                   >
                     <span
                       className={`washi-tape ${app.tapeCls} !w-14 !h-3 !px-0 !-top-1.5`}
                       aria-hidden="true"
                     />
                     <div
-                      className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${app.grad} border ${app.iconColor} flex items-center justify-center shadow-xs mt-1 mb-2 group-hover:scale-105 transition-transform relative`}
+                      className={`w-11 h-11 rounded-2xl bg-gradient-to-br ${app.grad} border ${app.iconColor} flex items-center justify-center shadow-xs mt-1 mb-1.5 group-hover:scale-105 transition-transform relative`}
                     >
-                      <Icon className="w-7 h-7" />
+                      <Icon className="w-6 h-6" />
                     </div>
                     <div className={`font-journal-display text-sm font-bold ${strongText}`}>
                       {app.label}
                     </div>
                     <div className={`text-[11px] mt-0.5 ${mutedText}`}>{app.subtitle}</div>
                     <span
-                      className={`mt-2.5 px-2 py-0.5 rounded-md border border-dashed text-[11px] font-bold tabular-nums ${app.pillCls}`}
+                      className={`mt-2 px-2 py-0.5 rounded-md border border-dashed text-[11px] font-bold tabular-nums ${app.pillCls}`}
                     >
                       {app.pillText}
                     </span>
@@ -1343,49 +1408,87 @@ export default function App() {
           {activeApp && (
             <div
               onClick={closeAppModal}
-              className="fixed inset-0 z-40 bg-black/24 backdrop-blur-[3px] flex items-center justify-center p-6"
+              className="fixed inset-0 z-40 bg-black/24 backdrop-blur-[3px] flex items-center justify-center p-5 pb-20"
             >
               <div
+                role="dialog"
+                aria-modal="true"
+                aria-label={activeAppMeta?.label ?? '应用窗口'}
                 onClick={(e) => e.stopPropagation()}
-                className={`w-full max-w-3xl max-h-[82vh] rounded-[28px] border shadow-2xl flex flex-col overflow-hidden animate-sheet backdrop-blur-2xl ${
+                className={`w-full max-w-3xl h-[min(78vh,680px)] max-h-[calc(100vh-112px)] rounded-[28px] border shadow-2xl flex flex-col overflow-hidden animate-sheet backdrop-blur-2xl ${
                   isDark
                     ? 'bg-[#281421]/95 border-pink-200/20'
                     : 'bg-[#FFFBF6]/95 border-[#F4CEDB]'
                 }`}
               >
                 <div
-                  className={`px-5 py-3.5 border-b border-dashed flex items-center justify-between ${
+                  className={`px-5 py-3 border-b border-dashed flex items-center justify-between gap-3 shrink-0 ${
                     isDark ? 'border-pink-200/15 bg-white/5' : 'border-[#EFC3D3] bg-[#FFF4EC]/75'
                   }`}
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5 min-w-[84px]">
                     <button
                       type="button"
                       onClick={closeAppModal}
-                      className="w-3.5 h-3.5 rounded-full bg-[#FF5F56] hover:brightness-90 transition"
-                      title="关闭窗口"
-                    />
-                    <span className="w-3.5 h-3.5 rounded-full bg-[#FFBD2E]" />
-                    <span className="w-3.5 h-3.5 rounded-full bg-[#27C93F]" />
+                      aria-label="关闭窗口"
+                      title="关闭窗口 (Esc)"
+                      className="w-6 h-6 -ml-1 rounded-full flex items-center justify-center group/close focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                    >
+                      <span className="w-3.5 h-3.5 rounded-full bg-[#FF5F56] group-hover/close:brightness-90 transition flex items-center justify-center">
+                        <X className="w-2.5 h-2.5 text-[#580A06] opacity-0 group-hover/close:opacity-100 transition-opacity stroke-[3]" />
+                      </span>
+                    </button>
+                    <span className="w-3.5 h-3.5 rounded-full bg-[#FFBD2E]" aria-hidden="true" />
+                    <span className="w-3.5 h-3.5 rounded-full bg-[#27C93F]" aria-hidden="true" />
                   </div>
                   <div
                     className={`font-journal-display text-sm font-bold flex items-center gap-2 ${strongText}`}
                   >
                     {activeAppMeta && <activeAppMeta.icon className="w-4 h-4 text-rose-500" />}
-                    {activeAppMeta?.label}
+                    <span>{activeAppMeta?.label}</span>
                   </div>
-                  <div className={`text-[11px] ${mutedText}`}>{data.user.email}</div>
+                  <div className="flex items-center justify-end gap-2 min-w-[84px]">
+                    <span className={`text-xs font-medium truncate max-w-[110px] ${mutedText}`}>
+                      {data.user.name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={closeAppModal}
+                      aria-label="关闭窗口"
+                      title="关闭窗口 (Esc)"
+                      className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors active:scale-90 ${
+                        isDark
+                          ? 'bg-white/10 hover:bg-rose-500/25 text-pink-100'
+                          : 'bg-rose-100/75 hover:bg-rose-200/80 text-rose-600'
+                      }`}
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
 
-                <div className="flex-1 overflow-y-auto p-6 custom-scroll">
-                  {renderActiveAppContent()}
+                <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+                  <div
+                    ref={modalScrollRef}
+                    className="flex-1 overflow-y-auto px-6 pt-5 pb-12 modal-scroll"
+                  >
+                    {renderActiveAppContent()}
+                  </div>
+                  <div
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute inset-x-0 bottom-0 h-10 z-10 bg-gradient-to-t ${
+                      isDark
+                        ? 'from-[#281421] via-[#281421]/80 to-transparent'
+                        : 'from-[#FFFBF6] via-[#FFFBF6]/80 to-transparent'
+                    }`}
+                  />
                 </div>
               </div>
             </div>
           )}
 
-          {/* 底部悬浮紧凑手账胶囊 Dock（含右上角小胶带点缀） */}
-          <nav className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30">
+          {/* 底部悬浮紧凑手账胶囊 Dock（层级高于弹窗遮罩，支持直接切页或再点关闭） */}
+          <nav className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50">
             <div
               className={`px-3 py-1.5 rounded-full backdrop-blur-xl border flex items-center gap-1.5 relative overflow-visible ${
                 isDark
@@ -1394,7 +1497,7 @@ export default function App() {
               }`}
             >
               <span
-                className="washi-tape washi-peach washi-dots !left-auto !right-6 !translate-x-0 !w-16 !h-3 !px-0 !-top-1.5 !rotate-2"
+                className="washi-tape washi-peach washi-dots !w-14 !h-2.5 !px-0 !-top-1.5 !rotate-0"
                 aria-hidden="true"
               />
               {dockApps.map((app) => {
@@ -1404,10 +1507,12 @@ export default function App() {
                   <button
                     key={app.id}
                     type="button"
-                    onClick={() => setActiveApp(app.id)}
+                    onClick={() => handleDockAppClick(app.id)}
+                    aria-pressed={isActive}
+                    title={isActive ? '再次点击关闭窗口' : `打开${app.label}`}
                     className={`relative px-3.5 py-1.5 rounded-full flex items-center gap-1.5 font-journal-display text-xs font-bold transition-all active:scale-95 ${
                       isActive
-                        ? 'bg-gradient-to-r from-[#DE2B54] to-[#E11D48] text-white shadow-xs'
+                        ? 'bg-gradient-to-r from-[#F43F5E] to-[#EC4899] text-white shadow-xs'
                         : isDark
                           ? 'text-pink-200/80 hover:bg-white/10 hover:text-pink-100'
                           : 'text-[#7A4E5A] hover:bg-[#FFF2F6] hover:text-[#DE2B54]'

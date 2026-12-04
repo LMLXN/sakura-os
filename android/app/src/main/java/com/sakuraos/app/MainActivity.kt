@@ -132,14 +132,19 @@ class MainActivity : AppCompatActivity() {
         }
         ViewCompat.requestApplyInsets(rootContainer)
 
+        if (BuildConfig.LOCAL_PREVIEW) {
+            WebView.setWebContentsDebuggingEnabled(true)
+        }
         setupWebView()
         setupBackNavigation()
-        requestNotificationPermissionIfNeeded()
-        fetchFcmTokenIfConfigured()
+        if (!BuildConfig.LOCAL_PREVIEW) {
+            requestNotificationPermissionIfNeeded()
+            fetchFcmTokenIfConfigured()
+        }
 
         pendingEventType = intent?.getStringExtra(NotificationHelper.EXTRA_EVENT_TYPE)
         webView.loadUrl(BuildConfig.SITE_URL)
-        KeepAliveService.restartIfEnabled(this)
+        if (!BuildConfig.LOCAL_PREVIEW) KeepAliveService.restartIfEnabled(this)
     }
 
     override fun onNewIntent(intent: Intent) {

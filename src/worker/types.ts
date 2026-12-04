@@ -59,6 +59,7 @@ export interface PushConfig {
 }
 
 export interface Env {
+  LOCAL_PREVIEW?: '1';
   ASSETS: Fetcher;
   DB: D1Database;
   MEDIA_BUCKET: R2Bucket;

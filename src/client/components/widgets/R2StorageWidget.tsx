@@ -50,7 +50,7 @@ export function R2StorageWidget({
 
   return (
     <div
-      className={`${isDesktopLayout ? 'col-span-6' : 'col-span-2'} ${glassCard} backdrop-blur-xl border rounded-2xl p-4 sm:p-5 flex flex-col justify-between relative overflow-visible`}
+      className={`${isDesktopLayout ? 'col-span-6' : 'col-span-2'} ${glassCard} backdrop-blur-xl border rounded-2xl p-4 flex flex-col justify-between relative overflow-visible`}
     >
       <span className="washi-tape washi-mint washi-gingham !left-auto !right-8 !translate-x-0 !rotate-1">
         R2 CLOUD VAULT
@@ -83,7 +83,7 @@ export function R2StorageWidget({
       </div>
 
       {/* 容量读数 + 严格按实际占比的分段尺子进度条 + 3 张和纸图例小卡 */}
-      <div className="my-3 flex flex-col gap-2.5">
+      <div className="my-2 flex flex-col gap-2.5">
         <div className="flex items-baseline justify-between gap-2">
           <div className="flex items-baseline gap-1.5 font-journal-display">
             <span className={`text-2xl font-black tabular-nums ${strongText}`}>

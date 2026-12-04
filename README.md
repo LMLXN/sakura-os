@@ -51,7 +51,39 @@ npm run dev
 
 ---
 
+### 4. 使用已同步的本地副本双端验收
+
+已核验的副本位于 `.wrangler/synced-preview/state/`。`.wrangler/synced-preview/private/` 保存仅供本机使用的原始 D1 导出、R2 清单与下载对象，以及独立的会话配置和就绪标记。两个目录都由 `.gitignore` 排除。Windows 目录访问权限仅授予当前用户和 SYSTEM。预览中的 A、B 显示名和登录名分别为 `preview-a`、`preview-b`，两种身份分别对应原数据的 A、B。
+
+```bash
+npm run typecheck
+npm run build
+npm run preview:synced
+```
+
+在真实 Chrome、Edge 或 Chromium 打开 `http://127.0.0.1:8797/`。预览绑定到 `127.0.0.1`，并以 `--local` 启用独立的 D1、R2 持久化目录。请保留原始导出，在可恢复的预览副本上测试写入和迁移。日常开发仍可使用上面的普通本地启动方式。
+
+Android 需要 JDK 17、Gradle 8.7、Android SDK 35 和 ADB。Windows 上本项目目录含中文，AGP 8.5.2 会拒绝原地构建。以下命令将原生工程复制到 ASCII 路径构建，排除构建产物和生产凭据。先设置 `JAVA_HOME`、`ANDROID_HOME` 和 Gradle 的路径，再用 `adb devices -l` 确认 MuMu 的序列号。示例使用本机 MuMu 的 `127.0.0.1:5557`。
+
+```powershell
+$previewAndroid = 'D:\Android\sakura-preview-tools\sakura-android'
+robocopy android $previewAndroid /E /XD .gradle build /XF local.properties google-services.json *.jks *.keystore *.p12 *.pfx .env* .dev.vars*
+if ($LASTEXITCODE -ge 8) { throw 'Android 工程复制失败' }
+gradle -p $previewAndroid -PlocalPreview assembleLocalPreview
+adb -s 127.0.0.1:5557 reverse tcp:8797 tcp:8797
+adb -s 127.0.0.1:5557 install -r "$previewAndroid\app\build\outputs\apk\localPreview\app-localPreview.apk"
+adb -s 127.0.0.1:5557 shell am start -n com.sakuraos.app.preview/com.sakuraos.app.MainActivity
+```
+
+本机已准备上述工具，位于 `D:\Android\sakura-preview-tools\`，SDK 位于其 `sdk\` 子目录。
+
+打开标为「SakuraOS 本地预览」的 App 验证登录、首页和真实内容。此调试包的包名为 `com.sakuraos.app.preview`，WebView 固定访问同一个回环地址。预览服务禁用所有通知发送通道，运行副本不含生产设备登记，媒体由本地 R2 提供。同步副本与验收记录见 [开发日志索引](docs/dev-logs/README.md)。
+
+---
+
 ## 三、Cloudflare 生产环境部署指南
+
+本节的建库、远端迁移、Secret 配置和部署都会修改生产资源。按 [项目发布授权规则](AGENTS.md#2-本地优先与发布授权)，仅执行用户明确要求的线上操作。
 
 ### 第 1 步：准备域名与 Cloudflare 资源
 
@@ -142,10 +174,9 @@ npx wrangler secret put WECOM_WEBHOOK_URL
 
 ---
 
-### 第 5 步：构建并部署上线
+### 第 5 步：本地验收通过并获得明确指示后发布
 
 ```bash
-npm run typecheck
 npm run deploy
 ```
 

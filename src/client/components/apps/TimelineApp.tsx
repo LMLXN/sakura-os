@@ -165,7 +165,7 @@ export function TimelineApp({ users, isDark, showToast }: TimelineAppProps) {
           时间轴还没有记录，点击右上角「记录新节点」写下你们的第一个故事起点吧 ✨
         </div>
       ) : (
-        <div className="relative pl-5 space-y-5 before:content-[''] before:absolute before:left-[7px] before:top-2 before:bottom-2 before:border-l-2 before:border-dashed before:border-rose-300/75 dark:before:border-pink-300/30">
+        <div className="relative pl-5 pt-1 space-y-5 before:content-[''] before:absolute before:left-[7px] before:top-3 before:bottom-3 before:border-l-2 before:border-dashed before:border-rose-300/75 dark:before:border-pink-300/30">
           {items.map((item, idx) => {
             const showMonthBadge = idx === 0 || items[idx - 1].monthGroup !== item.monthGroup;
             return (
@@ -173,12 +173,12 @@ export function TimelineApp({ users, isDark, showToast }: TimelineAppProps) {
                 <span className="absolute -left-[20px] top-1.5 w-3.5 h-3.5 rounded-full bg-rose-500 ring-4 ring-rose-200/60 dark:ring-rose-500/25" />
 
                 {showMonthBadge && (
-                  <div className="mb-2 sticky top-0 z-10">
+                  <div className="mb-2.5 sticky top-0 z-10">
                     <span
-                      className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-semibold backdrop-blur-md border ${
+                      className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-semibold backdrop-blur-md border border-dashed ${
                         isDark
-                          ? 'bg-rose-500/22 border-rose-400/25 text-pink-200'
-                          : 'bg-rose-100/85 border-rose-200/70 text-rose-600'
+                          ? 'bg-rose-500/22 border-rose-400/35 text-pink-200'
+                          : 'bg-rose-100/90 border-rose-300/80 text-rose-600'
                       }`}
                     >
                       {item.monthGroup}
@@ -186,14 +186,20 @@ export function TimelineApp({ users, isDark, showToast }: TimelineAppProps) {
                   </div>
                 )}
 
-                <div className={`rounded-[22px] border p-4 group ${cardStyle}`}>
+                <div className={`rounded-[22px] border p-4 group relative overflow-visible ${cardStyle}`}>
+                  <span
+                    className={`washi-tape ${
+                      idx % 2 === 0 ? 'washi-sakura washi-dots' : 'washi-peach washi-gingham'
+                    } !w-12 !h-2.5 !px-0 !-top-1.5`}
+                    aria-hidden="true"
+                  />
                   <div className="flex items-center justify-between gap-2 mb-1.5">
                     <h3 className="font-journal-display text-sm font-bold">{item.title}</h3>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <span
-                        className={`text-[10px] px-2.5 py-0.5 rounded-full font-medium border ${
+                        className={`text-[10px] px-2.5 py-0.5 rounded-full font-medium border border-dashed ${
                           isDark
-                            ? 'bg-white/10 border-pink-200/18 text-pink-200'
+                            ? 'bg-white/10 border-pink-200/25 text-pink-200'
                             : 'bg-[#FFF2EC] border-[#F4CEDB] text-rose-600'
                         }`}
                       >
@@ -202,7 +208,10 @@ export function TimelineApp({ users, isDark, showToast }: TimelineAppProps) {
                       <button
                         type="button"
                         onClick={() => void handleDelete(item.id)}
-                        className={`p-1 rounded-full opacity-50 hover:opacity-100 hover:text-rose-500 transition ${muted}`}
+                        aria-label={`删除节点 ${item.title}`}
+                        className={`p-1.5 rounded-full opacity-80 hover:opacity-100 hover:bg-rose-500/12 hover:text-rose-500 transition ${
+                          isDark ? 'text-pink-200/85' : 'text-[#7D5C6B]'
+                        }`}
                         title="删除节点"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -213,7 +222,9 @@ export function TimelineApp({ users, isDark, showToast }: TimelineAppProps) {
                     {item.description}
                   </p>
                   <div
-                    className={`mt-2.5 flex items-center justify-between text-[10px] tabular-nums ${muted}`}
+                    className={`mt-3 pt-2 border-t border-dashed flex items-center justify-between text-[10px] tabular-nums ${
+                      isDark ? 'border-pink-200/15' : 'border-[#EFC3D3]'
+                    } ${muted}`}
                   >
                     <span>{item.eventDate}</span>
                     <span>由 {users[item.author].name} 记录</span>
@@ -222,6 +233,31 @@ export function TimelineApp({ users, isDark, showToast }: TimelineAppProps) {
               </div>
             );
           })}
+
+          {items.length <= 3 && (
+            <div className="relative pt-1">
+              <span
+                className={`absolute -left-[19px] top-4 w-3 h-3 rounded-full border-2 border-dashed ${
+                  isDark
+                    ? 'bg-[#281421] border-pink-300/45'
+                    : 'bg-[#FFFBF6] border-rose-300'
+                }`}
+                aria-hidden="true"
+              />
+              <div
+                className={`rounded-[20px] dashed-border-inner px-4 py-5 text-center space-y-1 ${
+                  isDark ? 'bg-[#22101B]/45' : 'bg-[#FFF9F2]/85'
+                }`}
+              >
+                <p className="font-journal-display text-xs font-bold text-[#DE2B54] dark:text-pink-200">
+                  ✿ 故事手账还在继续书写中…
+                </p>
+                <p className={`text-[11px] leading-relaxed ${muted}`}>
+                  点击右上角「记录新节点」，把下一次旅行、纪念日或心动瞬间贴进时间线
+                </p>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
