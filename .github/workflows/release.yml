@@ -1,0 +1,206 @@
+name: Release SakuraOS
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: true
+        type: string
+      prerelease:
+        description: 'Mark release as prerelease'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release metadata
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$(printf '%s' "$INPUT_TAG" | tr -d '[:space:]')"
+            PRERELEASE="$INPUT_PRERELEASE"
+          else
+            TAG="$REF_NAME"
+            if printf '%s' "$TAG" | grep -q '-'; then
+              PRERELEASE="true"
+            else
+              PRERELEASE="false"
+            fi
+          fi
+
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9A-Za-z._-]+$' || printf '%s' "$TAG" | grep -q '\.\.'; then
+            echo "::error::Invalid release tag '$TAG'. Expected format like v1.0.0."
+            exit 1
+          fi
+
+          NOTES_FILE=""
+          if [ -f "docs/releases/${TAG}.md" ]; then
+            NOTES_FILE="docs/releases/${TAG}.md"
+          fi
+
+          {
+            echo "tag=${TAG}"
+            echo "prerelease=${PRERELEASE}"
+            echo "notes_file=${NOTES_FILE}"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Resolved release tag: ${TAG} (prerelease=${PRERELEASE}, notes_file=${NOTES_FILE:-auto})"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies, typecheck, and build Web bundle
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run typecheck
+          npm run build
+
+      - name: Package Web dist archive
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-artifacts
+          WEB_ZIP="release-artifacts/SakuraOS-web-dist-${RELEASE_TAG}.zip"
+          (cd dist && zip -r -q "../${WEB_ZIP}" .)
+          if unzip -l "$WEB_ZIP" | grep -Eq '(\.wrangler|\.dev\.vars)'; then
+            echo "::error::Sensitive local files detected in Web archive."
+            exit 1
+          fi
+          ls -lh "$WEB_ZIP"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Configure Firebase google-services.json (optional)
+        env:
+          FIREBASE_JSON: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -n "$FIREBASE_JSON" ]; then
+            if printf '%s' "$FIREBASE_JSON" | grep -q '"project_info"'; then
+              printf '%s' "$FIREBASE_JSON" > android/app/google-services.json
+            else
+              printf '%s' "$FIREBASE_JSON" | tr -d '[:space:]' | base64 -d > android/app/google-services.json
+            fi
+            echo "Firebase google-services.json enabled."
+          else
+            echo "FIREBASE_GOOGLE_SERVICES_JSON not set; building without FCM (domestic keep-alive still active)."
+          fi
+
+      - name: Configure Android release keystore (optional)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$GITHUB_WORKSPACE/android/release.jks"
+            echo "ANDROID_KEYSTORE_PATH=$GITHUB_WORKSPACE/android/release.jks" >> "$GITHUB_ENV"
+            echo "Release keystore enabled."
+          else
+            echo "ANDROID_KEYSTORE_BASE64 not set; falling back to debug signing."
+          fi
+
+      - name: Build SakuraOS Android APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          gradle -p android assembleRelease --no-daemon --stacktrace
+
+      - name: Prepare Android APK artifact
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-artifacts
+          APK_FILE="release-artifacts/SakuraOS-${RELEASE_TAG}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$APK_FILE"
+          ls -lh "$APK_FILE"
+
+      - name: Clean up temporary Android secrets
+        if: always()
+        run: |
+          rm -f android/app/google-services.json android/release.jks
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          NOTES_FILE: ${{ steps.meta.outputs.notes_file }}
+        run: |
+          set -euo pipefail
+          APK_FILE="release-artifacts/SakuraOS-${RELEASE_TAG}.apk"
+          WEB_ZIP="release-artifacts/SakuraOS-web-dist-${RELEASE_TAG}.zip"
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Updating existing GitHub Release ${RELEASE_TAG}..."
+            EDIT_ARGS=(--title "SakuraOS ${RELEASE_TAG}")
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              EDIT_ARGS+=(--prerelease)
+            else
+              EDIT_ARGS+=(--prerelease=false)
+            fi
+            if [ -n "$NOTES_FILE" ]; then
+              EDIT_ARGS+=(--notes-file "$NOTES_FILE")
+            fi
+            gh release edit "$RELEASE_TAG" "${EDIT_ARGS[@]}"
+            gh release upload "$RELEASE_TAG" "$APK_FILE" "$WEB_ZIP" --clobber
+          else
+            echo "Creating GitHub Release ${RELEASE_TAG}..."
+            CREATE_ARGS=(--title "SakuraOS ${RELEASE_TAG}")
+            if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+              CREATE_ARGS+=(--target "$GITHUB_SHA")
+            fi
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              CREATE_ARGS+=(--prerelease)
+            fi
+            if [ -n "$NOTES_FILE" ]; then
+              CREATE_ARGS+=(--notes-file "$NOTES_FILE")
+            else
+              CREATE_ARGS+=(--generate-notes)
+            fi
+            gh release create "$RELEASE_TAG" "$APK_FILE" "$WEB_ZIP" "${CREATE_ARGS[@]}"
+          fi
