@@ -279,6 +279,89 @@ galleryRoutes.post('/confirm', async (c) => {
   return c.json({ media, r2Usage }, 201);
 });
 
+// GET /api/gallery/:id/media?variant=thumb|original - 同源鉴权只读媒体直出（作为跨源 R2 预签名过期或网络抖动时的自动回退通道）
+galleryRoutes.get('/:id/media', async (c) => {
+  const user = c.get('user');
+  const id = c.req.param('id');
+  const variant = c.req.query('variant') === 'original' ? 'original' : 'thumb';
+
+  const row = await c.env.DB.prepare(
+    `SELECT id, author, media_type, title, taken_date, thumb_key, original_key, mime_type, visibility
+     FROM media
+     WHERE id = ?`
+  )
+    .bind(id)
+    .first<
+      Pick<
+        MediaRow,
+        | 'id'
+        | 'author'
+        | 'media_type'
+        | 'title'
+        | 'taken_date'
+        | 'thumb_key'
+        | 'original_key'
+        | 'mime_type'
+        | 'visibility'
+      >
+    >();
+
+  if (!row || (row.visibility === 'private' && row.author !== user.id)) {
+    return c.json({ error: '未找到该媒体项' }, 404);
+  }
+
+  const key =
+    variant === 'original'
+      ? row.original_key
+      : row.thumb_key || (row.media_type === 'photo' ? row.original_key : null);
+
+  if (!key || !isSafeR2Key(key)) {
+    return c.json({ error: '媒体资源不存在' }, 404);
+  }
+
+  const rangeHeader = c.req.header('Range');
+  const obj = await c.env.MEDIA_BUCKET.get(
+    key,
+    rangeHeader ? { range: c.req.raw.headers } : undefined
+  );
+  if (!obj) {
+    return c.json({ error: 'Object not found' }, 404);
+  }
+
+  const headers = new Headers();
+  obj.writeHttpMetadata(headers);
+  if (!headers.get('Content-Type')) {
+    headers.set(
+      'Content-Type',
+      variant === 'thumb' && row.thumb_key ? 'image/webp' : row.mime_type || 'application/octet-stream'
+    );
+  }
+  headers.set('Accept-Ranges', 'bytes');
+  headers.set('Cache-Control', 'private, max-age=3600');
+  if (obj.httpEtag) {
+    headers.set('ETag', obj.httpEtag);
+  }
+
+  if (c.req.query('download') === '1') {
+    headers.set(
+      'Content-Disposition',
+      `attachment; filename*=UTF-8''${encodeURIComponent(buildDownloadFilename(row))}`
+    );
+  }
+
+  if (rangeHeader && obj.range && 'offset' in obj.range && 'length' in obj.range) {
+    const start = obj.range.offset ?? 0;
+    const length = obj.range.length ?? obj.size - start;
+    const end = start + length - 1;
+    headers.set('Content-Range', `bytes ${start}-${end}/${obj.size}`);
+    headers.set('Content-Length', String(length));
+    return new Response(obj.body, { status: 206, headers });
+  }
+
+  headers.set('Content-Length', String(obj.size));
+  return new Response(obj.body, { status: 200, headers });
+});
+
 // PATCH /api/gallery/:id/favorite - 切换精选集收藏状态
 galleryRoutes.patch('/:id/favorite', async (c) => {
   const user = c.get('user');

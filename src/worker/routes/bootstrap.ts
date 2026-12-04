@@ -3,6 +3,7 @@ import { type AppEnv, type UserId, buildUserProfile } from '../types';
 import {
   buildAvatarUrl,
   getAnniversaryConfig,
+  getHeaderSlogans,
   getMoodPresets,
   getPushConfig,
   getR2UsageSummary,
@@ -67,6 +68,7 @@ bootstrapRoutes.get('/', async (c) => {
 
   const [
     anniversary,
+    headerSlogans,
     moodPresets,
     pushConfig,
     r2Usage,
@@ -82,6 +84,7 @@ bootstrapRoutes.get('/', async (c) => {
     recentPolaroidsResult
   ] = await Promise.all([
     getAnniversaryConfig(db),
+    getHeaderSlogans(db),
     getMoodPresets(db),
     getPushConfig(db),
     getR2UsageSummary(db, c.env.R2_LIMIT_GB),
@@ -188,6 +191,7 @@ bootstrapRoutes.get('/', async (c) => {
     siteUrl: c.env.SITE_URL || '',
     r2BucketName: c.env.R2_BUCKET_NAME || 'sakura-os-media',
     anniversary,
+    headerSlogans,
     moods,
     moodPresets,
     whispers,

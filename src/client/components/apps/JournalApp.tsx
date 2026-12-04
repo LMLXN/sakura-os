@@ -6,7 +6,13 @@ import { formatRelativeTime } from '../../lib/calendar';
 import { uploadPhotoToR2 } from '../../lib/mediaUpload';
 import { ErrorRetryCard, JournalSkeleton } from '../Skeletons';
 import { UserAvatar } from '../UserAvatar';
-import type { MomentItem, R2UsageSummary, UserId, UserProfile } from '../../types';
+import type {
+  MediaAttachment,
+  MomentItem,
+  R2UsageSummary,
+  UserId,
+  UserProfile
+} from '../../types';
 
 interface PendingPhoto {
   id: string;
@@ -44,7 +50,8 @@ export function JournalApp({
   const [uploadStatus, setUploadStatus] = useState('');
   const [uploadPercent, setUploadPercent] = useState(0);
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
-  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [lightboxMedia, setLightboxMedia] = useState<MediaAttachment | null>(null);
+  const [lightboxSrcIdx, setLightboxSrcIdx] = useState(0);
 
   const cardStyle = isDark ? 'journal-card-dark' : 'journal-card-light';
   const muted = isDark ? 'text-pink-200/65' : 'text-[#7D5C6B]';
@@ -77,16 +84,17 @@ export function JournalApp({
   }, [pendingPhotos]);
 
   useEffect(() => {
-    if (!lightboxUrl) return;
+    if (!lightboxMedia) return;
+    setLightboxSrcIdx(0);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        setLightboxUrl(null);
+        setLightboxMedia(null);
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [lightboxUrl]);
+  }, [lightboxMedia]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
@@ -422,7 +430,7 @@ export function JournalApp({
                       <button
                         key={p.id}
                         type="button"
-                        onClick={() => setLightboxUrl(p.originalUrl)}
+                        onClick={() => setLightboxMedia(p)}
                         className={`p-1 pb-2 rounded-[18px] border overflow-hidden text-left transition-transform hover:-translate-y-0.5 ${
                           isDark ? 'journal-polaroid-dark' : 'journal-polaroid-light'
                         }`}
@@ -437,6 +445,12 @@ export function JournalApp({
                             alt={p.title || '碎碎念照片'}
                             loading="lazy"
                             decoding="async"
+                            onError={(e) => {
+                              if (!e.currentTarget.dataset.fallbackApplied) {
+                                e.currentTarget.dataset.fallbackApplied = '1';
+                                e.currentTarget.src = `/api/gallery/${encodeURIComponent(p.id)}/media?variant=thumb`;
+                              }
+                            }}
                             className="w-full h-full object-cover object-[50%_22%] hover:scale-[1.03] transition-transform duration-300"
                           />
                         </div>
@@ -520,32 +534,53 @@ export function JournalApp({
         </div>
       )}
 
-      {/* 原图全屏毛玻璃预览 */}
-      {lightboxUrl &&
+      {/* 全屏大图预览（无多层 backdrop-filter / transform，避免 Android WebView 合成器裁切） */}
+      {lightboxMedia &&
         typeof document !== 'undefined' &&
         createPortal(
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="原图预览"
-            onClick={() => setLightboxUrl(null)}
-            className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-xl flex items-center justify-center p-4 animate-fade-in"
-          >
-            <button
-              type="button"
-              onClick={() => setLightboxUrl(null)}
-              aria-label="关闭窗口"
-              className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center"
-            >
-              <X className="w-4 h-4" />
-            </button>
-            <img
-              src={lightboxUrl}
-              alt="original"
-              onClick={(e) => e.stopPropagation()}
-              className="max-w-full max-h-[85vh] rounded-2xl object-contain shadow-2xl"
-            />
-          </div>,
+          (() => {
+            const sources = Array.from(
+              new Set(
+                [
+                  lightboxMedia.thumbUrl,
+                  `/api/gallery/${encodeURIComponent(lightboxMedia.id)}/media?variant=thumb`,
+                  lightboxMedia.originalUrl,
+                  `/api/gallery/${encodeURIComponent(lightboxMedia.id)}/media?variant=original`
+                ].filter(Boolean)
+              )
+            );
+            const currentSrc = sources[lightboxSrcIdx] || lightboxMedia.originalUrl;
+            return (
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label="原图预览"
+                onClick={() => setLightboxMedia(null)}
+                className="fixed inset-0 z-[60] bg-[#120A10]/94 flex items-center justify-center p-4 animate-opacity-in"
+              >
+                <button
+                  type="button"
+                  onClick={() => setLightboxMedia(null)}
+                  aria-label="关闭窗口"
+                  className="absolute top-[calc(1rem+var(--safe-top))] right-4 w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+                <img
+                  key={`${lightboxMedia.id}-${lightboxSrcIdx}`}
+                  src={currentSrc}
+                  alt={lightboxMedia.title || '碎碎念照片'}
+                  onClick={(e) => e.stopPropagation()}
+                  onError={() => {
+                    if (lightboxSrcIdx + 1 < sources.length) {
+                      setLightboxSrcIdx((prev) => prev + 1);
+                    }
+                  }}
+                  className="max-w-full max-h-[85vh] rounded-2xl object-contain shadow-2xl"
+                />
+              </div>
+            );
+          })(),
           document.body
         )}
     </div>

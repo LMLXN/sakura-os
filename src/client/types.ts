@@ -31,6 +31,12 @@ export interface MoodPresetItem {
   label: string;
 }
 
+export interface HeaderSloganItem {
+  id: string;
+  text: string;
+  author?: UserId;
+}
+
 export interface PolaroidPreviewItem {
   id: string;
   author: UserId;
@@ -91,6 +97,7 @@ export interface BootstrapPayload {
   siteUrl: string;
   r2BucketName: string;
   anniversary: AnniversaryConfig;
+  headerSlogans?: HeaderSloganItem[];
   moods: Record<UserId, MoodEntry>;
   moodPresets: MoodPresetItem[];
   whispers: WhisperItem[];

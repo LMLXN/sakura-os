@@ -3,8 +3,11 @@ import { z } from 'zod';
 import type { AppEnv, UserId } from '../types';
 import {
   buildAvatarUrl,
+  getHeaderSlogans,
   getPushConfig,
   getUserAvatarsConfig,
+  prependHeaderSlogan,
+  setHeaderSlogans,
   setSettingJson,
   setUserAvatarsConfig
 } from '../services/settingsStore';
@@ -38,6 +41,23 @@ const fcmTokenSchema = z.object({
   token: z.string().trim().min(20).max(512),
   platform: z.enum(['android', 'ios']).default('android'),
   deviceName: z.string().trim().max(80).optional()
+});
+
+const headerSloganItemSchema = z.object({
+  id: z.string().trim().max(48).optional(),
+  text: z.string().trim().min(1, '句子不能为空').max(60, '单条句子最多 60 个字'),
+  author: z.enum(['A', 'B']).optional()
+});
+
+const headerSlogansUpdateSchema = z.object({
+  slogans: z
+    .array(headerSloganItemSchema)
+    .min(1, '至少保留 1 条句子')
+    .max(40, '最多保存 40 条句子')
+});
+
+const addHeaderSloganSchema = z.object({
+  text: z.string().trim().min(1, '请输入想写的句子').max(60, '单条句子最多 60 个字')
 });
 
 const MAX_AVATAR_BYTES = 4 * 1024 * 1024;
@@ -186,6 +206,44 @@ settingsRoutes.put('/anniversary', async (c) => {
 
   await setSettingJson(c.env.DB, 'anniversary', value);
   return c.json(value);
+});
+
+// GET /api/settings/slogans - 读取顶部开头展示的自定义/精选句子列表
+settingsRoutes.get('/slogans', async (c) => {
+  const slogans = await getHeaderSlogans(c.env.DB);
+  return c.json({ slogans });
+});
+
+// POST /api/settings/slogans - 随时新增一条顶部自定义句子（置顶展示，避免覆盖对方新增内容）
+settingsRoutes.post('/slogans', async (c) => {
+  const user = c.get('user');
+  const body = await c.req.json().catch(() => null);
+  const parsed = addHeaderSloganSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: parsed.error.issues[0]?.message || '句子格式不合法' }, 400);
+  }
+
+  const result = await prependHeaderSlogan(c.env.DB, parsed.data.text, user.id);
+  return c.json(result, 201);
+});
+
+// PUT /api/settings/slogans - 批量保存顶部句子列表（支持编辑、删除、排序与恢复默认）
+settingsRoutes.put('/slogans', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = headerSlogansUpdateSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: parsed.error.issues[0]?.message || '句子列表格式不合法' }, 400);
+  }
+
+  const slogans = await setHeaderSlogans(
+    c.env.DB,
+    parsed.data.slogans.map((item, idx) => ({
+      id: item.id || `slogan-${idx + 1}`,
+      text: item.text,
+      author: item.author
+    }))
+  );
+  return c.json({ slogans });
 });
 
 // PUT /api/settings/push - 保存微信推送通道与事件开关

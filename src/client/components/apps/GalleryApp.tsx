@@ -73,6 +73,196 @@ function formatFileKind(mimeType: string, mediaType: 'photo' | 'video'): string 
   return mediaType === 'video' ? 'MP4' : '原图';
 }
 
+function buildPhotoCandidates(item: GalleryItem): string[] {
+  const sameOriginThumb = `/api/gallery/${encodeURIComponent(item.id)}/media?variant=thumb`;
+  const sameOriginOriginal = `/api/gallery/${encodeURIComponent(item.id)}/media?variant=original`;
+  const raw = [item.thumbUrl, sameOriginThumb, item.originalUrl, sameOriginOriginal];
+  const seen = new Set<string>();
+  const list: string[] = [];
+  for (const url of raw) {
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    list.push(url);
+  }
+  return list;
+}
+
+function GalleryThumbImage({
+  item,
+  alt,
+  eager
+}: {
+  item: GalleryItem;
+  alt: string;
+  eager: boolean;
+}) {
+  const candidates =
+    item.mediaType === 'video'
+      ? Array.from(
+          new Set(
+            [item.thumbUrl, `/api/gallery/${encodeURIComponent(item.id)}/media?variant=thumb`].filter(
+              Boolean
+            ) as string[]
+          )
+        )
+      : buildPhotoCandidates(item);
+  const [idx, setIdx] = useState(0);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setIdx(0);
+    setFailed(false);
+  }, [item.id, item.thumbUrl]);
+
+  const src = candidates[idx];
+  if (!src || failed) {
+    return (
+      <div className="w-full h-full bg-rose-100/70 dark:bg-white/8 flex flex-col items-center justify-center gap-1 text-[#9A6F80] dark:text-pink-200/70">
+        <AlertCircle className="w-5 h-5 opacity-75" />
+        <span className="text-[10px]">点开重试</span>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      loading={eager ? 'eager' : 'lazy'}
+      decoding="async"
+      onError={() => {
+        if (idx + 1 < candidates.length) {
+          setIdx((prev) => prev + 1);
+        } else {
+          setFailed(true);
+        }
+      }}
+      className="w-full h-full object-cover object-[50%_22%] group-hover:scale-[1.03] transition-transform duration-300"
+    />
+  );
+}
+
+function LightboxMediaStage({ item, alt }: { item: GalleryItem; alt: string }) {
+  const photoCandidates = buildPhotoCandidates(item);
+  const videoCandidates = Array.from(
+    new Set([
+      item.originalUrl,
+      `/api/gallery/${encodeURIComponent(item.id)}/media?variant=original`
+    ])
+  );
+
+  const [photoIdx, setPhotoIdx] = useState(0);
+  const [photoStatus, setPhotoStatus] = useState<'loading' | 'loaded' | 'error'>('loading');
+  const [retryNonce, setRetryNonce] = useState(0);
+  const [videoIdx, setVideoIdx] = useState(0);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+
+  useEffect(() => {
+    setPhotoIdx(0);
+    setPhotoStatus('loading');
+    setRetryNonce(0);
+    setVideoIdx(0);
+  }, [item.id]);
+
+  // 命中缓存时立即消除加载提示，避免 onLoad 提前完成导致骨架残留
+  useEffect(() => {
+    if (item.mediaType !== 'photo') return;
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
+      setPhotoStatus('loaded');
+    }
+  }, [item.mediaType, item.id, photoIdx, retryNonce]);
+
+  // 跨源预签名 URL 长时间无响应时自动切换到同源鉴权通道兜底
+  useEffect(() => {
+    if (item.mediaType !== 'photo' || photoStatus !== 'loading') return;
+    if (photoIdx + 1 >= photoCandidates.length) return;
+    const timer = window.setTimeout(() => {
+      const img = imgRef.current;
+      if (img && img.complete && img.naturalWidth > 0) {
+        setPhotoStatus('loaded');
+        return;
+      }
+      setPhotoIdx((prev) => (prev + 1 < photoCandidates.length ? prev + 1 : prev));
+    }, 10_000);
+    return () => window.clearTimeout(timer);
+  }, [item.mediaType, photoStatus, photoIdx, photoCandidates.length]);
+
+  if (item.mediaType === 'video') {
+    const videoSrc = videoCandidates[videoIdx] || item.originalUrl;
+    return (
+      <video
+        key={`${item.id}-${videoIdx}`}
+        src={videoSrc}
+        poster={item.thumbUrl || undefined}
+        controls
+        autoPlay
+        playsInline
+        onError={() => {
+          if (videoIdx + 1 < videoCandidates.length) {
+            setVideoIdx((prev) => prev + 1);
+          }
+        }}
+        className="w-full h-full max-h-full object-contain"
+      />
+    );
+  }
+
+  const baseSrc = photoCandidates[photoIdx] || item.originalUrl;
+  const imgSrc =
+    retryNonce > 0 && baseSrc.startsWith('/api/')
+      ? `${baseSrc}${baseSrc.includes('?') ? '&' : '?'}r=${retryNonce}`
+      : baseSrc;
+
+  return (
+    <>
+      {photoStatus === 'loading' && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-black/45 text-white/85">
+          <Loader2 className="w-6 h-6 animate-spin text-rose-300" />
+          <span className="text-xs">正在加载照片…</span>
+        </div>
+      )}
+
+      {photoStatus === 'error' ? (
+        <div className="flex flex-col items-center justify-center gap-3 px-6 text-center text-white/85">
+          <AlertCircle className="w-7 h-7 text-rose-300" />
+          <p className="text-xs leading-relaxed">照片暂时加载失败，可能是网络波动导致</p>
+          <button
+            type="button"
+            onClick={() => {
+              setPhotoIdx(0);
+              setPhotoStatus('loading');
+              setRetryNonce((n) => n + 1);
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold active:scale-95 transition-transform"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>重新加载</span>
+          </button>
+        </div>
+      ) : (
+        <img
+          ref={imgRef}
+          key={`${item.id}-${photoIdx}-${retryNonce}`}
+          src={imgSrc}
+          alt={alt}
+          decoding="async"
+          onLoad={() => setPhotoStatus('loaded')}
+          onError={() => {
+            if (photoIdx + 1 < photoCandidates.length) {
+              setPhotoIdx((prev) => prev + 1);
+              setPhotoStatus('loading');
+            } else {
+              setPhotoStatus('error');
+            }
+          }}
+          className="max-w-full max-h-full w-auto h-auto object-contain block select-none"
+        />
+      )}
+    </>
+  );
+}
+
 export function GalleryApp({
   currentUser,
   users,
@@ -696,14 +886,8 @@ export function GalleryApp({
                     aria-hidden="true"
                   />
                   <div className="relative aspect-[4/3] w-full rounded-[16px] overflow-hidden bg-rose-50/60 dark:bg-black/25">
-                    {item.thumbUrl ? (
-                      <img
-                        src={item.thumbUrl}
-                        alt={caption.text}
-                        loading="lazy"
-                        decoding="async"
-                        className="w-full h-full object-cover object-[50%_22%] group-hover:scale-[1.03] transition-transform duration-300"
-                      />
+                    {item.thumbUrl || item.mediaType === 'photo' ? (
+                      <GalleryThumbImage item={item} alt={caption.text} eager={idx < 8} />
                     ) : (
                       <div className="w-full h-full bg-gradient-to-br from-rose-400/80 via-pink-500/75 to-fuchsia-600/80 flex flex-col items-center justify-center text-white gap-1.5">
                         <Film className="w-7 h-7 opacity-90" />
@@ -772,7 +956,7 @@ export function GalleryApp({
         </>
       )}
 
-      {/* 全屏毛玻璃 Lightbox（Portal 渲染至 body，避免被弹窗 transform 裁剪） */}
+      {/* 全屏大图 Lightbox（Portal 至 body，避免多层 backdrop-filter 与 transform 在 Android WebView 引发合成器裁切） */}
       {selectedItem &&
         typeof document !== 'undefined' &&
         createPortal(
@@ -781,11 +965,11 @@ export function GalleryApp({
             aria-modal="true"
             aria-label="相册大图预览"
             onClick={() => setSelectedItem(null)}
-            className="fixed inset-0 z-[60] bg-black/82 backdrop-blur-xl flex flex-col items-center justify-between pt-[calc(1rem+var(--safe-top))] pb-[calc(1rem+var(--safe-bottom))] px-4 sm:p-6 animate-fade-in"
+            className="fixed inset-0 z-[60] bg-[#120A10]/94 flex flex-col items-center justify-between gap-3 pt-[calc(1rem+var(--safe-top))] pb-[calc(1rem+var(--safe-bottom))] px-4 sm:p-6 animate-opacity-in"
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-2xl flex items-center justify-between text-white"
+              className="w-full max-w-3xl flex items-center justify-between text-white shrink-0"
             >
               <div className="min-w-0 pr-3">
                 <div className="flex items-center gap-2">
@@ -830,35 +1014,23 @@ export function GalleryApp({
 
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-2xl max-h-[65vh] aspect-[16/10] rounded-[24px] overflow-hidden shadow-2xl border border-white/15 relative bg-black flex items-center justify-center"
+              className="w-full max-w-3xl flex-1 min-h-0 rounded-[24px] overflow-hidden shadow-2xl border border-white/15 relative bg-black flex items-center justify-center"
             >
-              {selectedItem.mediaType === 'video' ? (
-                <video
-                  key={selectedItem.id}
-                  src={selectedItem.originalUrl}
-                  poster={selectedItem.thumbUrl || undefined}
-                  controls
-                  autoPlay
-                  playsInline
-                  className="w-full h-full object-contain"
-                />
-              ) : (
-                <img
-                  src={selectedItem.thumbUrl || selectedItem.originalUrl}
-                  alt={
-                    formatPhotoDisplayTitle(selectedItem.title, {
-                      location: selectedItem.location,
-                      takenDate: selectedItem.takenDate
-                    }).text
-                  }
-                  className="w-full h-full object-contain"
-                />
-              )}
+              <LightboxMediaStage
+                item={selectedItem}
+                alt={
+                  formatPhotoDisplayTitle(selectedItem.title, {
+                    location: selectedItem.location,
+                    takenDate: selectedItem.takenDate,
+                    isVideo: selectedItem.mediaType === 'video'
+                  }).text
+                }
+              />
             </div>
 
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-2xl px-4 py-3 rounded-[22px] bg-white/12 backdrop-blur-2xl border border-white/20 text-white flex flex-wrap items-center justify-between gap-3"
+              className="w-full max-w-3xl px-4 py-3 rounded-[22px] bg-[#241620]/94 border border-white/15 text-white flex flex-wrap items-center justify-between gap-3 shrink-0"
             >
               <div className="flex flex-wrap items-center gap-2 text-[11px]">
                 <span className="px-2.5 py-1 rounded-full bg-white/15 border border-white/20 font-medium">

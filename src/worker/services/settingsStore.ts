@@ -1,6 +1,7 @@
 import type {
   AnniversaryConfig,
   BucketCategoryItem,
+  HeaderSloganItem,
   MoodPresetItem,
   PushConfig,
   UserAvatarEntry,
@@ -188,6 +189,115 @@ export async function setMoodPresets(
   const normalized = normalizeMoodPresets(presets);
   await setSettingJson(db, MOOD_PRESETS_KEY, normalized);
   return normalized;
+}
+
+export const HEADER_SLOGANS_KEY = 'header_slogans';
+
+export const DEFAULT_HEADER_SLOGANS: HeaderSloganItem[] = [
+  { id: 'slogan-1', text: '有事好好说，情绪来了先抱抱再讲道理' },
+  { id: 'slogan-2', text: '多看彼此的好，少计较一时的对错' },
+  { id: 'slogan-3', text: '遇事站在一边，共同面对问题而不是彼此' },
+  { id: 'slogan-4', text: '好好说话，就是给彼此最温柔的偏爱' },
+  { id: 'slogan-5', text: '倾听比急着反驳更接近一颗心' },
+  { id: 'slogan-6', text: '小事不较真，大事共商量，日子才长久' },
+  { id: 'slogan-7', text: '别让一时的气话，伤了最爱你的人' },
+  { id: 'slogan-8', text: '相爱是并肩同行，也是给彼此留一点温柔' },
+  { id: 'slogan-9', text: '多一句谢谢和夸奖，爱意就会悄悄发芽' },
+  { id: 'slogan-10', text: '吵架不过夜，委屈当面说，拥抱最解气' },
+  { id: 'slogan-11', text: '懂比爱更难得，愿我们始终愿意了解彼此' },
+  { id: 'slogan-12', text: '慢一点发脾气，快一点牵起对方的手' },
+  { id: 'slogan-13', text: '凡事有交代，件件有着落，事事有回应' },
+  { id: 'slogan-14', text: '最好的相处，是久处不厌，闲谈不烦' }
+];
+
+function cleanSloganText(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const lines = raw
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+    .filter(Boolean);
+  if (lines.length === 0) return '';
+  const joined = lines.length > 1 ? `${lines[0]}\n${lines.slice(1).join(' ')}` : lines[0];
+  return joined.slice(0, 60).trim();
+}
+
+function normalizeHeaderSlogans(raw: unknown): HeaderSloganItem[] {
+  if (!Array.isArray(raw)) return [];
+  const seenIds = new Set<string>();
+  const result: HeaderSloganItem[] = [];
+
+  for (let idx = 0; idx < raw.length; idx++) {
+    const entry = raw[idx];
+    if (!entry || typeof entry !== 'object') continue;
+    const item = entry as { id?: unknown; text?: unknown; author?: unknown };
+    const text = cleanSloganText(item.text);
+    if (!text) continue;
+
+    let id = typeof item.id === 'string' ? item.id.trim().slice(0, 48) : '';
+    if (!id || seenIds.has(id)) {
+      id = `slogan-${idx + 1}`;
+      while (seenIds.has(id)) {
+        id = `${id}-${result.length + 1}`;
+      }
+    }
+    seenIds.add(id);
+
+    const normalized: HeaderSloganItem = { id, text };
+    if (item.author === 'A' || item.author === 'B') {
+      normalized.author = item.author;
+    }
+    result.push(normalized);
+    if (result.length >= 40) break;
+  }
+
+  return result;
+}
+
+export async function getHeaderSlogans(db: D1Database): Promise<HeaderSloganItem[]> {
+  const row = await db
+    .prepare('SELECT value FROM app_settings WHERE key = ?')
+    .bind(HEADER_SLOGANS_KEY)
+    .first<{ value: string }>();
+
+  if (!row?.value) {
+    return DEFAULT_HEADER_SLOGANS.map((item) => ({ ...item }));
+  }
+
+  try {
+    const parsed = JSON.parse(row.value) as unknown;
+    const normalized = normalizeHeaderSlogans(parsed);
+    return normalized.length > 0 ? normalized : DEFAULT_HEADER_SLOGANS.map((item) => ({ ...item }));
+  } catch {
+    return DEFAULT_HEADER_SLOGANS.map((item) => ({ ...item }));
+  }
+}
+
+export async function setHeaderSlogans(
+  db: D1Database,
+  slogans: HeaderSloganItem[]
+): Promise<HeaderSloganItem[]> {
+  const normalized = normalizeHeaderSlogans(slogans);
+  const next = normalized.length > 0 ? normalized : DEFAULT_HEADER_SLOGANS.map((item) => ({ ...item }));
+  await setSettingJson(db, HEADER_SLOGANS_KEY, next);
+  return next;
+}
+
+export async function prependHeaderSlogan(
+  db: D1Database,
+  text: string,
+  author: UserId
+): Promise<{ item: HeaderSloganItem; slogans: HeaderSloganItem[] }> {
+  const cleaned = cleanSloganText(text);
+  const existing = await getHeaderSlogans(db);
+  const item: HeaderSloganItem = {
+    id: `slogan-${crypto.randomUUID().slice(0, 8)}`,
+    text: cleaned,
+    author
+  };
+  const next = normalizeHeaderSlogans([item, ...existing]);
+  await setSettingJson(db, HEADER_SLOGANS_KEY, next);
+  return { item, slogans: next };
 }
 
 export const USER_AVATARS_KEY = 'user_avatars';

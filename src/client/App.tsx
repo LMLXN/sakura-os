@@ -29,6 +29,7 @@ import type {
   AppId,
   BootstrapPayload,
   FoodItem,
+  HeaderSloganItem,
   MoodPresetItem,
   PushConfig,
   R2UsageSummary,
@@ -372,6 +373,37 @@ export default function App() {
       showToast('恋爱时钟设置已保存');
     } catch (err) {
       showToast(err instanceof Error ? err.message : '保存失败');
+      throw err;
+    }
+  };
+
+  const handleAddHeaderSlogan = async (text: string) => {
+    try {
+      const res = await apiFetch<{ item: HeaderSloganItem; slogans: HeaderSloganItem[] }>(
+        '/api/settings/slogans',
+        {
+          method: 'POST',
+          body: JSON.stringify({ text })
+        }
+      );
+      setData((prev) => (prev ? { ...prev, headerSlogans: res.slogans } : prev));
+      showToast('已添加新句子到开头 ✨');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '添加句子失败');
+      throw err;
+    }
+  };
+
+  const handleSaveHeaderSlogans = async (slogans: HeaderSloganItem[]) => {
+    try {
+      const res = await apiFetch<{ slogans: HeaderSloganItem[] }>('/api/settings/slogans', {
+        method: 'PUT',
+        body: JSON.stringify({ slogans })
+      });
+      setData((prev) => (prev ? { ...prev, headerSlogans: res.slogans } : prev));
+      showToast('开头句子列表已更新 ✨');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '保存句子失败');
       throw err;
     }
   };
@@ -884,6 +916,13 @@ export default function App() {
                       src={photo.thumbUrl}
                       alt={caption?.text || '拍立得回忆'}
                       loading="lazy"
+                      onError={(e) => {
+                        const fallback = `/api/gallery/${encodeURIComponent(photo.id)}/media?variant=thumb`;
+                        if (!e.currentTarget.dataset.fallbackApplied) {
+                          e.currentTarget.dataset.fallbackApplied = '1';
+                          e.currentTarget.src = fallback;
+                        }
+                      }}
                       className="w-full h-full object-cover object-[50%_22%] group-hover:scale-105 transition-transform duration-500"
                     />
                   ) : (
@@ -1091,41 +1130,51 @@ export default function App() {
         /* 视口 A: 移动端 PWA 主屏幕 (< 768px)                                  */
         /* ================================================================== */
         <main className="relative z-10 max-w-[520px] mx-auto min-h-screen flex flex-col px-4 pt-[calc(1rem+var(--safe-top))] pb-[calc(7rem+var(--safe-bottom))]">
-          <header className="flex items-center justify-between mb-4 px-1">
-            <div className="min-w-0 flex-1 mr-2">
-              <h1 className={`font-journal-display text-xl font-bold tracking-tight ${strongText}`}>
+          <header className="mb-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <h1 className={`font-journal-display text-xl font-bold tracking-tight truncate ${strongText}`}>
                 你好，{data.user.name}
               </h1>
-              <CoupleSloganTicker isDark={isDark} className="mt-0.5 max-w-[235px]" />
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setIsDark((v) => !v)}
-                aria-label="切换浅色/暗夜手账主题"
-                title="切换浅色/暗夜手账主题"
-                className={`w-9 h-9 rounded-full flex items-center justify-center backdrop-blur-xl border active:scale-95 transition-transform ${
-                  isDark
-                    ? 'journal-card-dark text-pink-100'
-                    : 'journal-card-light text-rose-500'
-                }`}
-              >
-                {isDark ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveApp('settings')}
-                className="rounded-full shadow-md active:scale-95 transition-transform"
-              >
-                <UserAvatar
-                  user={data.user}
-                  className={`w-10 h-10 border-2 ${
-                    isDark ? 'border-pink-200/35' : 'border-[#FFFDF9]'
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsDark((v) => !v)}
+                  aria-label="切换浅色/暗夜手账主题"
+                  title="切换浅色/暗夜手账主题"
+                  className={`w-9 h-9 rounded-full flex items-center justify-center backdrop-blur-xl border active:scale-95 transition-transform ${
+                    isDark
+                      ? 'journal-card-dark text-pink-100'
+                      : 'journal-card-light text-rose-500'
                   }`}
-                  textClassName="text-white font-bold text-sm"
-                />
-              </button>
+                >
+                  {isDark ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveApp('settings')}
+                  className="rounded-full shadow-md active:scale-95 transition-transform"
+                >
+                  <UserAvatar
+                    user={data.user}
+                    className={`w-10 h-10 border-2 ${
+                      isDark ? 'border-pink-200/35' : 'border-[#FFFDF9]'
+                    }`}
+                    textClassName="text-white font-bold text-sm"
+                  />
+                </button>
+              </div>
             </div>
+
+            <CoupleSloganTicker
+              slogans={data.headerSlogans ?? []}
+              users={data.users}
+              currentUser={data.user.id}
+              isDark={isDark}
+              variant="mobile"
+              onAddSlogan={handleAddHeaderSlogan}
+              onSaveSlogans={handleSaveHeaderSlogans}
+              onHint={showToast}
+            />
           </header>
 
           {renderWidgets(false)}
@@ -1261,7 +1310,7 @@ export default function App() {
         /* ================================================================== */
         <main className="relative z-10 max-w-6xl mx-auto px-5 pb-28 pt-3.5">
           <header
-            className={`mb-5 h-[52px] px-4 rounded-2xl backdrop-blur-md border flex items-center justify-between gap-3 text-xs relative ${
+            className={`mb-5 min-h-[60px] py-2 px-4 rounded-2xl backdrop-blur-md border flex items-center justify-between gap-3 text-xs relative ${
               isDark
                 ? 'journal-card-dark text-pink-100'
                 : 'journal-card-light border-[#EED9CC] text-[#3D2430]'
@@ -1288,15 +1337,17 @@ export default function App() {
                   {activeAppMeta?.label}
                 </span>
               ) : (
-                <div
-                  className={`hidden md:flex items-center px-3 py-1 rounded-xl border border-dashed min-w-0 max-w-[340px] flex-1 ${
-                    isDark
-                      ? 'bg-[#22101B]/65 border-pink-200/20'
-                      : 'bg-[#FFF6F0] border-[#F3CDB8]'
-                  }`}
-                >
-                  <CoupleSloganTicker isDark={isDark} className="w-full" />
-                </div>
+                <CoupleSloganTicker
+                  slogans={data.headerSlogans ?? []}
+                  users={data.users}
+                  currentUser={data.user.id}
+                  isDark={isDark}
+                  variant="desktop"
+                  className="hidden md:flex min-w-0 max-w-[460px]"
+                  onAddSlogan={handleAddHeaderSlogan}
+                  onSaveSlogans={handleSaveHeaderSlogans}
+                  onHint={showToast}
+                />
               )}
             </div>
 

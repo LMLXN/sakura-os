@@ -305,7 +305,7 @@
     opacity: 0;
   }
   100% {
-    transform: translateY(0) scale(1);
+    transform: none;
     opacity: 1;
   }
 }
@@ -317,7 +317,16 @@
   }
   100% {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
+  }
+}
+
+@keyframes opacityIn {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
   }
 }
 
@@ -432,6 +441,9 @@
 }
 .animate-fade-in {
   animation: fadeIn 0.22s ease-out forwards;
+}
+.animate-opacity-in {
+  animation: opacityIn 0.18s ease-out forwards;
 }
 .animate-unseal {
   animation: unsealPop 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;

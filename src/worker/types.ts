@@ -38,6 +38,12 @@ export interface MoodPresetItem {
   label: string;
 }
 
+export interface HeaderSloganItem {
+  id: string;
+  text: string;
+  author?: UserId;
+}
+
 export type PushChannel = 'pushplus' | 'wecom';
 
 export type PushEventType = 'whisper' | 'mood' | 'journal' | 'gallery' | 'bucket';
