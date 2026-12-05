@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Pencil, Plus, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
+import { lockBodyScroll, registerOverlayBack } from '../lib/overlayBack';
 import type { HeaderSloganItem, UserId, UserProfile } from '../types';
 
 export const DEFAULT_HEADER_SLOGANS: HeaderSloganItem[] = [
@@ -181,6 +182,8 @@ export const CoupleSloganTicker = memo(function CoupleSloganTicker({
 
   useEffect(() => {
     if (!modalOpen) return;
+    const releaseScroll = lockBodyScroll();
+    const unregisterBack = registerOverlayBack(closeModal);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -188,7 +191,11 @@ export const CoupleSloganTicker = memo(function CoupleSloganTicker({
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      unregisterBack();
+      releaseScroll();
+    };
   }, [modalOpen, closeModal]);
 
   const enterEditMode = () => {
@@ -371,7 +378,7 @@ export const CoupleSloganTicker = memo(function CoupleSloganTicker({
             aria-modal="true"
             aria-label="自定义开头句子"
             onClick={closeModal}
-            className="fixed inset-0 z-[70] bg-black/38 flex items-center justify-center p-4 animate-opacity-in"
+            className="fixed inset-0 z-[70] bg-black/42 flex items-center justify-center p-4 overscroll-none"
           >
             <div
               onClick={(e) => e.stopPropagation()}

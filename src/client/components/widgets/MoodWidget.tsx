@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Edit3, Pencil, Plus, RotateCcw, Smile, Trash2, X } from 'lucide-react';
 import { formatRelativeTime } from '../../lib/calendar';
 import { useMinuteClock } from '../../lib/useClock';
+import { registerOverlayBack } from '../../lib/overlayBack';
 import { UserAvatar } from '../UserAvatar';
 import type { MoodEntry, MoodPresetItem, UserId, UserProfile } from '../../types';
 
@@ -85,6 +86,7 @@ export const MoodWidget = memo(function MoodWidget({
   useEffect(() => {
     if (!pickerOpen) return;
     updatePopoverPosition();
+    const unregisterBack = registerOverlayBack(closePicker);
     const onRelayout = () => updatePopoverPosition();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closePicker();
@@ -93,6 +95,7 @@ export const MoodWidget = memo(function MoodWidget({
     window.addEventListener('scroll', onRelayout, { capture: true, passive: true });
     window.addEventListener('keydown', onKeyDown);
     return () => {
+      unregisterBack();
       window.removeEventListener('resize', onRelayout);
       window.removeEventListener('scroll', onRelayout, true);
       window.removeEventListener('keydown', onKeyDown);

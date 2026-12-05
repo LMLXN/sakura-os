@@ -744,7 +744,7 @@ export const LiquidSakuraBackground = memo(function LiquidSakuraBackground({
     };
 
     const startLoop = () => {
-      if (disposed || !res || contextLost || !isVisible) return;
+      if (disposed || !res || contextLost || !isVisible || pausedRef.current) return;
       stopLoop();
       lastDrawNow = performance.now();
       simAccum = 0;
@@ -760,9 +760,7 @@ export const LiquidSakuraBackground = memo(function LiquidSakuraBackground({
         activePointers.clear();
         stopLoop();
       } else if (!rafId) {
-        lastDrawNow = performance.now();
-        simAccum = 0;
-        rafId = requestAnimationFrame(step);
+        startLoop();
       }
     };
 
@@ -776,7 +774,11 @@ export const LiquidSakuraBackground = memo(function LiquidSakuraBackground({
       waveSim.texAllocated = false;
       waveSim.dirtyTex = true;
       resize();
-      startLoop();
+      if (pausedRef.current) {
+        drawFrame();
+      } else {
+        startLoop();
+      }
       if (!disposed) setCanvasReady(true);
       return true;
     };

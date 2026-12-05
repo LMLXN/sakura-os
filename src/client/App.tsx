@@ -29,6 +29,8 @@ import {
   syncNativePushBridge,
   syncStatusBarTheme
 } from './lib/nativeBridge';
+import { lockBodyScroll, registerOverlayBack } from './lib/overlayBack';
+import { mediaUrlMemory } from '../shared/galleryMedia';
 import type {
   AnniversaryConfig,
   AppId,
@@ -250,6 +252,7 @@ export default function App() {
     loadCachedNicknames
   );
   const [activeApp, setActiveApp] = useState<AppId | null>(null);
+  const [nestedLightboxOpen, setNestedLightboxOpen] = useState<boolean>(false);
   const [journalRefreshSignal, setJournalRefreshSignal] = useState<number>(0);
   const [selectedPolaroid, setSelectedPolaroid] = useState<GalleryItem | null>(null);
   const [deletingPolaroidId, setDeletingPolaroidId] = useState<string | null>(null);
@@ -311,8 +314,13 @@ export default function App() {
     if (metaTheme) {
       metaTheme.setAttribute('content', themeBg);
     }
-    syncStatusBarTheme(isDark);
   }, [isDark]);
+
+  const anyLightboxOpen = Boolean(selectedPolaroid || nestedLightboxOpen);
+
+  useEffect(() => {
+    syncStatusBarTheme(isDark || anyLightboxOpen);
+  }, [isDark, anyLightboxOpen]);
 
   useEffect(() => {
     try {
@@ -330,6 +338,7 @@ export default function App() {
       momentsUnreadRef.current = 0;
       setData(null);
       setActiveApp(null);
+      setNestedLightboxOpen(false);
       setSelectedPolaroid(null);
       setNeedsAuth(true);
       setBootError(null);
@@ -342,7 +351,6 @@ export default function App() {
     const onResize = () => setIsDesktop(window.innerWidth >= 768);
     onResize();
     window.addEventListener('resize', onResize, { passive: true });
-
     return () => {
       window.removeEventListener('resize', onResize);
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
@@ -935,6 +943,7 @@ export default function App() {
     syncedMomentsWatermarkRef.current = null;
     momentsUnreadRef.current = 0;
     setActiveApp(null);
+    setNestedLightboxOpen(false);
     setSelectedPolaroid(null);
     setData(null);
     setBootError(null);
@@ -1140,7 +1149,7 @@ export default function App() {
     }
   }, [applyNicknameUpdate, showToast]);
 
-  const modalOrLightboxOpen = Boolean(activeApp || selectedPolaroid);
+  const modalOrLightboxOpen = Boolean(activeApp || anyLightboxOpen);
 
   const renderWidgets = (desktopLayout: boolean) => {
     if (!data) return null;
@@ -1199,6 +1208,7 @@ export default function App() {
 
   const closeAppModal = useCallback(() => {
     setActiveApp(null);
+    setNestedLightboxOpen(false);
     void fetchBootstrap({ silent: true });
   }, [fetchBootstrap]);
 
@@ -1213,14 +1223,20 @@ export default function App() {
     [activeApp, closeAppModal]
   );
 
-  // 弹窗开启时：绑定 Esc 关闭、锁定底层页面滚动，并在切换应用时复位弹窗滚动条
+  // 切换应用窗口时复位弹窗滚动条
   useEffect(() => {
     if (!activeApp) return;
     if (modalScrollRef.current) {
       modalScrollRef.current.scrollTop = 0;
     }
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+  }, [activeApp]);
+
+  // 弹窗开启时：绑定 Esc / Android 系统返回键关闭、引用计数锁定底层页面滚动
+  const hasActiveApp = Boolean(activeApp);
+  useEffect(() => {
+    if (!hasActiveApp) return;
+    const releaseScroll = lockBodyScroll();
+    const unregisterBack = registerOverlayBack(closeAppModal);
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented) {
@@ -1229,10 +1245,11 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
+      unregisterBack();
+      releaseScroll();
     };
-  }, [activeApp, closeAppModal]);
+  }, [hasActiveApp, closeAppModal]);
 
   const handleTogglePolaroidFavorite = useCallback(
     async (id: string) => {
@@ -1389,10 +1406,22 @@ export default function App() {
                       alt={caption?.text || '拍立得回忆'}
                       loading="lazy"
                       decoding="async"
+                      onLoad={(e) => {
+                        const loadedSrc = e.currentTarget.currentSrc || e.currentTarget.src;
+                        if (loadedSrc) {
+                          mediaUrlMemory.markLoaded(photo.id, loadedSrc, window.location.origin);
+                        }
+                      }}
                       onError={(e) => {
                         const fallback = `/api/gallery/${encodeURIComponent(photo.id)}/media?variant=thumb`;
                         if (!e.currentTarget.dataset.fallbackApplied) {
                           e.currentTarget.dataset.fallbackApplied = '1';
+                          mediaUrlMemory.markFailed(
+                            photo.id,
+                            e.currentTarget.src,
+                            Date.now(),
+                            window.location.origin
+                          );
                           e.currentTarget.src = fallback;
                         }
                       }}
@@ -1435,6 +1464,7 @@ export default function App() {
               onR2Update={handleR2Update}
               onMomentsCountChange={handleMomentsCountChange}
               onMomentsViewed={handleMomentsViewed}
+              onLightboxChange={setNestedLightboxOpen}
               showToast={showToast}
             />
           </Suspense>
@@ -1468,6 +1498,7 @@ export default function App() {
             users={data.users}
             isDark={isDark}
             onR2Update={handleR2Update}
+            onLightboxChange={setNestedLightboxOpen}
             showToast={showToast}
           />
         );
@@ -1589,7 +1620,12 @@ export default function App() {
         /* ================================================================== */
         /* 视口 A: 移动端 PWA 主屏幕 (< 768px)                                  */
         /* ================================================================== */
-        <main className="relative z-10 max-w-[520px] mx-auto min-h-screen flex flex-col px-4 pt-[calc(1rem+var(--safe-top))] pb-[calc(7rem+var(--safe-bottom))]">
+        <main
+          className={`relative z-10 max-w-[520px] mx-auto min-h-screen flex flex-col px-4 pt-[calc(1rem+var(--safe-top))] pb-[calc(7rem+var(--safe-bottom))] ${
+            anyLightboxOpen ? 'invisible pointer-events-none' : ''
+          }`}
+        >
+          <div className={activeApp || anyLightboxOpen ? 'sakura-underlay-paused' : undefined}>
           <header className="mb-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2 px-1">
               <button
@@ -1705,12 +1741,13 @@ export default function App() {
               })}
             </div>
           </nav>
+          </div>
 
-          {/* 移动端 iOS 底部滑出圆角 Sheet（高不透明底色免去全屏 40px 模糊重绘） */}
+          {/* 移动端 iOS 底部滑出圆角 Sheet（纯不透明底 + 去除嵌套 backdrop-blur，防止 Android WebView GPU 瓦片显存耗尽与裁切） */}
           {activeApp && (
             <div
               onClick={closeAppModal}
-              className="fixed inset-0 z-40 flex flex-col justify-end bg-black/32"
+              className="fixed inset-0 z-40 flex flex-col justify-end bg-[#1A0D16]/34 overscroll-none"
             >
               <div
                 role="dialog"
@@ -1719,19 +1756,23 @@ export default function App() {
                 onClick={(e) => e.stopPropagation()}
                 className={`h-[88vh] max-h-[calc(100dvh-var(--safe-top)-1rem)] w-full max-w-[520px] mx-auto rounded-t-[32px] flex flex-col overflow-hidden border-t shadow-2xl animate-sheet ${
                   isDark
-                    ? 'bg-[#281421]/[0.98] border-pink-200/18'
-                    : 'bg-[#FFFBF6]/[0.98] border-[#F4CEDB]'
+                    ? 'bg-[#281421] border-pink-200/18'
+                    : 'bg-[#FFFBF6] border-[#F4CEDB]'
                 }`}
               >
                 <div
-                  className={`pt-2.5 pb-2.5 px-5 flex flex-col items-center border-b border-dashed ${
+                  className={`shrink-0 relative z-20 pt-1.5 pb-2.5 px-5 flex flex-col items-center border-b border-dashed ${
                     isDark ? 'border-pink-200/15' : 'border-[#EFC3D3]'
                   }`}
                 >
-                  <div
+                  <button
+                    type="button"
                     onClick={closeAppModal}
-                    className="w-10 h-1 rounded-full bg-rose-300/60 mb-2.5 cursor-pointer"
-                  />
+                    aria-label="收起窗口"
+                    className="w-24 py-1.5 mb-1 flex items-center justify-center cursor-pointer touch-manipulation"
+                  >
+                    <span className="w-10 h-1 rounded-full bg-rose-300/65" aria-hidden="true" />
+                  </button>
                   <div className="w-full flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       {activeAppMeta && (
@@ -1750,8 +1791,8 @@ export default function App() {
                       onClick={closeAppModal}
                       aria-label="关闭窗口"
                       title="关闭窗口"
-                      className={`w-7 h-7 rounded-full flex items-center justify-center active:scale-90 transition-transform ${
-                        isDark ? 'bg-white/10 text-pink-100' : 'bg-rose-100/80 text-rose-600'
+                      className={`w-8 h-8 rounded-full flex items-center justify-center active:scale-90 transition-transform touch-manipulation ${
+                        isDark ? 'bg-white/12 text-pink-100' : 'bg-rose-100/85 text-rose-600'
                       }`}
                     >
                       <X className="w-4 h-4" />
@@ -1762,7 +1803,7 @@ export default function App() {
                 <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
                   <div
                     ref={modalScrollRef}
-                    className="flex-1 overflow-y-auto px-4 pt-4 pb-[calc(2.5rem+var(--safe-bottom))] modal-scroll"
+                    className="flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-[calc(2.5rem+var(--safe-bottom))] modal-scroll"
                   >
                     {renderActiveAppContent()}
                   </div>
@@ -1783,7 +1824,12 @@ export default function App() {
         /* ================================================================== */
         /* 视口 B: macOS 桌面端 (>= 768px) — Variant 2 手作胶带手账布局           */
         /* ================================================================== */
-        <main className="relative z-10 max-w-6xl mx-auto px-5 pb-28 pt-3.5">
+        <main
+          className={`relative z-10 max-w-6xl mx-auto px-5 pb-28 pt-3.5 ${
+            anyLightboxOpen ? 'invisible pointer-events-none' : ''
+          }`}
+        >
+          <div className={activeApp || anyLightboxOpen ? 'sakura-underlay-paused' : undefined}>
           <header
             className={`mb-5 min-h-[60px] py-2 px-4 rounded-2xl backdrop-blur-sm border flex items-center justify-between gap-3 text-xs relative ${
               isDark
@@ -1946,11 +1992,12 @@ export default function App() {
 
           {/* Section 4: 拍立得手账手帖 · 近期闪光碎片 */}
           {renderPolaroidSection()}
+          </div>
 
           {activeApp && (
             <div
               onClick={closeAppModal}
-              className="fixed inset-0 z-40 bg-black/28 flex items-center justify-center p-5 pb-20"
+              className="fixed inset-0 z-40 bg-[#1A0D16]/26 flex items-center justify-center p-5 pb-20"
             >
               <div
                 role="dialog"
@@ -1959,8 +2006,8 @@ export default function App() {
                 onClick={(e) => e.stopPropagation()}
                 className={`w-full max-w-3xl h-[min(78vh,680px)] max-h-[calc(100vh-112px)] rounded-[28px] border shadow-2xl flex flex-col overflow-hidden animate-sheet ${
                   isDark
-                    ? 'bg-[#281421]/[0.97] border-pink-200/20'
-                    : 'bg-[#FFFBF6]/[0.97] border-[#F4CEDB]'
+                    ? 'bg-[#281421] border-pink-200/20'
+                    : 'bg-[#FFFBF6] border-[#F4CEDB]'
                 }`}
               >
                 <div
@@ -2012,7 +2059,7 @@ export default function App() {
                 <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
                   <div
                     ref={modalScrollRef}
-                    className="flex-1 overflow-y-auto px-6 pt-5 pb-12 modal-scroll"
+                    className="flex-1 overflow-y-auto overscroll-contain px-6 pt-5 pb-12 modal-scroll"
                   >
                     {renderActiveAppContent()}
                   </div>

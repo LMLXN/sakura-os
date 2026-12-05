@@ -19,6 +19,12 @@ import {
 import { apiFetch } from '../../lib/api';
 import { formatPhotoDisplayTitle } from '../../lib/calendar';
 import { uploadMediaToR2 } from '../../lib/mediaUpload';
+import { lockBodyScroll, registerOverlayBack } from '../../lib/overlayBack';
+import {
+  buildOrderedPhotoCandidates,
+  buildOrderedVideoCandidates,
+  mediaUrlMemory
+} from '../../../shared/galleryMedia';
 import { ErrorRetryCard, GallerySkeleton } from '../Skeletons';
 import type {
   GalleryItem,
@@ -51,6 +57,7 @@ interface GalleryAppProps {
   users: Record<UserId, UserProfile>;
   isDark: boolean;
   onR2Update: (usage: R2UsageSummary) => void;
+  onLightboxChange?: (open: boolean) => void;
   showToast: (msg: string) => void;
 }
 
@@ -75,19 +82,8 @@ function formatFileKind(mimeType: string, mediaType: 'photo' | 'video'): string 
   return mediaType === 'video' ? 'MP4' : '原图';
 }
 
-function buildPhotoCandidates(item: GalleryItem): string[] {
-  const sameOriginThumb = `/api/gallery/${encodeURIComponent(item.id)}/media?variant=thumb`;
-  const sameOriginOriginal = `/api/gallery/${encodeURIComponent(item.id)}/media?variant=original`;
-  const raw = [item.thumbUrl, sameOriginThumb, item.originalUrl, sameOriginOriginal];
-  const seen = new Set<string>();
-  const list: string[] = [];
-  for (const url of raw) {
-    if (!url || seen.has(url)) continue;
-    seen.add(url);
-    list.push(url);
-  }
-  return list;
-}
+const MEDIA_STALL_FALLBACK_MS = 6_000;
+const MEDIA_FINAL_TIMEOUT_MS = 10_000;
 
 const GalleryThumbImage = memo(function GalleryThumbImage({
   item,
@@ -100,27 +96,60 @@ const GalleryThumbImage = memo(function GalleryThumbImage({
 }) {
   const candidates = useMemo(
     () =>
-      item.mediaType === 'video'
-        ? Array.from(
-            new Set(
-              [item.thumbUrl, `/api/gallery/${encodeURIComponent(item.id)}/media?variant=thumb`].filter(
-                Boolean
-              ) as string[]
-            )
-          )
-        : buildPhotoCandidates(item),
-    [item.id, item.mediaType, item.thumbUrl, item.originalUrl]
+      buildOrderedPhotoCandidates(item, {
+        cachedUrl: mediaUrlMemory.getResolvedUrl(item.id),
+        preferSameOrigin: mediaUrlMemory.shouldPreferSameOrigin(),
+        includeOriginal: item.mediaType !== 'video' && !item.thumbUrl
+      }),
+    [item.id, item.thumbUrl, item.originalUrl, item.mediaType]
   );
   const [idx, setIdx] = useState(0);
+  const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
 
   useEffect(() => {
     setIdx(0);
+    setLoaded(false);
     setFailed(false);
   }, [item.id, item.thumbUrl]);
 
   const src = candidates[idx];
+
+  useEffect(() => {
+    if (!src || failed) return;
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
+      mediaUrlMemory.markLoaded(item.id, src, window.location.origin);
+      setLoaded(true);
+    }
+  }, [item.id, src, failed]);
+
+  // 跨源 R2 缩略图长时间挂起时自动切换至同源兜底，避免列表空白
+  useEffect(() => {
+    if (!src || loaded || failed) return;
+    if (idx + 1 >= candidates.length) return;
+    const timer = window.setTimeout(() => {
+      const img = imgRef.current;
+      if (img && img.complete && img.naturalWidth > 0) {
+        mediaUrlMemory.markLoaded(item.id, src, window.location.origin);
+        setLoaded(true);
+        return;
+      }
+      mediaUrlMemory.markFailed(item.id, src, Date.now(), window.location.origin);
+      setIdx((prev) => (prev + 1 < candidates.length ? prev + 1 : prev));
+    }, MEDIA_STALL_FALLBACK_MS);
+    return () => window.clearTimeout(timer);
+  }, [item.id, src, loaded, failed, idx, candidates.length]);
+
   if (!src || failed) {
+    if (item.mediaType === 'video') {
+      return (
+        <div className="w-full h-full bg-gradient-to-br from-rose-400/80 via-pink-500/75 to-fuchsia-600/80 flex items-center justify-center text-white">
+          <Film className="w-7 h-7 opacity-90" aria-hidden="true" />
+        </div>
+      );
+    }
     return (
       <div className="w-full h-full bg-rose-100/70 dark:bg-white/8 flex flex-col items-center justify-center gap-1 text-[#9A6F80] dark:text-pink-200/70">
         <AlertCircle className="w-5 h-5 opacity-75" />
@@ -131,47 +160,69 @@ const GalleryThumbImage = memo(function GalleryThumbImage({
 
   return (
     <img
+      ref={imgRef}
       src={src}
       alt={alt}
       loading={eager ? 'eager' : 'lazy'}
       decoding="async"
       fetchPriority={eager ? 'high' : 'low'}
+      onLoad={() => {
+        mediaUrlMemory.markLoaded(item.id, src, window.location.origin);
+        setLoaded(true);
+      }}
       onError={() => {
+        mediaUrlMemory.markFailed(item.id, src, Date.now(), window.location.origin);
         if (idx + 1 < candidates.length) {
           setIdx((prev) => prev + 1);
         } else {
           setFailed(true);
         }
       }}
-      className="w-full h-full object-cover object-[50%_22%] group-hover:scale-[1.03] transition-transform duration-300"
+      className="w-full h-full object-cover object-[50%_22%] sm:group-hover:scale-[1.03] sm:transition-transform sm:duration-300"
     />
   );
 });
 
 function LightboxMediaStage({ item, alt }: { item: GalleryItem; alt: string }) {
-  const photoCandidates = buildPhotoCandidates(item);
-  const videoCandidates = Array.from(
-    new Set([
-      item.originalUrl,
-      `/api/gallery/${encodeURIComponent(item.id)}/media?variant=original`
-    ])
-  );
-
   const [photoIdx, setPhotoIdx] = useState(0);
   const [photoStatus, setPhotoStatus] = useState<'loading' | 'loaded' | 'error'>('loading');
   const [retryNonce, setRetryNonce] = useState(0);
   const [videoIdx, setVideoIdx] = useState(0);
+  const [videoStatus, setVideoStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [videoRetryNonce, setVideoRetryNonce] = useState(0);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  const photoCandidates = useMemo(
+    () =>
+      buildOrderedPhotoCandidates(item, {
+        cachedUrl: retryNonce > 0 ? null : mediaUrlMemory.getResolvedUrl(item.id),
+        preferSameOrigin: mediaUrlMemory.shouldPreferSameOrigin(),
+        retryNonce,
+        includeOriginal: true
+      }),
+    [item.id, item.thumbUrl, item.originalUrl, retryNonce]
+  );
+
+  const videoCandidates = useMemo(
+    () =>
+      buildOrderedVideoCandidates(item, {
+        preferSameOrigin: mediaUrlMemory.shouldPreferSameOrigin(),
+        retryNonce: videoRetryNonce
+      }),
+    [item.id, item.originalUrl, videoRetryNonce]
+  );
 
   useEffect(() => {
     setPhotoIdx(0);
     setPhotoStatus('loading');
     setRetryNonce(0);
     setVideoIdx(0);
+    setVideoStatus('loading');
+    setVideoRetryNonce(0);
   }, [item.id]);
 
-  // 切走视频或关闭灯箱时主动释放 Android WebView 硬件解码器与缓冲区
+  // 卸载或切换视频时主动释放底层 MediaCodec 解码器，防止连续切视频拖死移动端 WebView
   useEffect(() => {
     if (item.mediaType !== 'video') return;
     return () => {
@@ -182,50 +233,86 @@ function LightboxMediaStage({ item, alt }: { item: GalleryItem; alt: string }) {
         video.removeAttribute('src');
         video.load();
       } catch {
-        // ignore media cleanup errors
+        // ignore cleanup errors
       }
     };
-  }, [item.id, item.mediaType, videoIdx]);
+  }, [item.mediaType, item.id, videoIdx, videoRetryNonce]);
+
+  const currentPhotoSrc = photoCandidates[photoIdx] || item.originalUrl;
 
   // 命中缓存时立即消除加载提示，避免 onLoad 提前完成导致骨架残留
   useEffect(() => {
     if (item.mediaType !== 'photo') return;
     const img = imgRef.current;
     if (img && img.complete && img.naturalWidth > 0) {
+      mediaUrlMemory.markLoaded(item.id, currentPhotoSrc, window.location.origin);
       setPhotoStatus('loaded');
     }
-  }, [item.mediaType, item.id, photoIdx, retryNonce]);
+  }, [item.mediaType, item.id, currentPhotoSrc, photoIdx, retryNonce]);
 
-  // 跨源预签名 URL 长时间无响应时自动切换到同源鉴权通道兜底
+  // 超时自动切下一候选源；末级候选超时则切错误态给出重试按钮，彻底杜绝无限转圈
   useEffect(() => {
     if (item.mediaType !== 'photo' || photoStatus !== 'loading') return;
-    if (photoIdx + 1 >= photoCandidates.length) return;
+    const hasNextCandidate = photoIdx + 1 < photoCandidates.length;
+    const timeoutMs = hasNextCandidate ? MEDIA_STALL_FALLBACK_MS : MEDIA_FINAL_TIMEOUT_MS;
     const timer = window.setTimeout(() => {
       const img = imgRef.current;
       if (img && img.complete && img.naturalWidth > 0) {
+        mediaUrlMemory.markLoaded(item.id, currentPhotoSrc, window.location.origin);
         setPhotoStatus('loaded');
         return;
       }
-      setPhotoIdx((prev) => (prev + 1 < photoCandidates.length ? prev + 1 : prev));
-    }, 10_000);
+      mediaUrlMemory.markFailed(item.id, currentPhotoSrc, Date.now(), window.location.origin);
+      if (hasNextCandidate) {
+        setPhotoIdx((prev) => prev + 1);
+      } else {
+        setPhotoStatus('error');
+      }
+    }, timeoutMs);
     return () => window.clearTimeout(timer);
-  }, [item.mediaType, photoStatus, photoIdx, photoCandidates.length]);
+  }, [item.mediaType, item.id, photoStatus, photoIdx, photoCandidates.length, currentPhotoSrc]);
 
   if (item.mediaType === 'video') {
     const videoSrc = videoCandidates[videoIdx] || item.originalUrl;
+    if (videoStatus === 'error') {
+      return (
+        <div className="flex flex-col items-center justify-center gap-3 px-6 text-center text-white/85">
+          <AlertCircle className="w-7 h-7 text-rose-300" />
+          <p className="text-xs leading-relaxed">视频暂时加载失败，请检查网络后重试</p>
+          <button
+            type="button"
+            onClick={() => {
+              mediaUrlMemory.clearForRetry(item.id);
+              setVideoIdx(0);
+              setVideoStatus('loading');
+              setVideoRetryNonce((n) => n + 1);
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold active:scale-95 transition-transform"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>重新加载</span>
+          </button>
+        </div>
+      );
+    }
     return (
       <video
         ref={videoRef}
-        key={`${item.id}-${videoIdx}`}
+        key={`${item.id}-${videoIdx}-${videoRetryNonce}`}
         src={videoSrc}
         poster={item.thumbUrl || undefined}
         preload="metadata"
         controls
         autoPlay
         playsInline
+        onLoadedData={() => setVideoStatus('ready')}
+        onCanPlay={() => setVideoStatus('ready')}
         onError={() => {
+          mediaUrlMemory.markFailed(item.id, videoSrc, Date.now(), window.location.origin);
           if (videoIdx + 1 < videoCandidates.length) {
             setVideoIdx((prev) => prev + 1);
+          } else {
+            setVideoStatus('error');
           }
         }}
         className="w-full h-full max-h-full object-contain"
@@ -233,16 +320,10 @@ function LightboxMediaStage({ item, alt }: { item: GalleryItem; alt: string }) {
     );
   }
 
-  const baseSrc = photoCandidates[photoIdx] || item.originalUrl;
-  const imgSrc =
-    retryNonce > 0 && baseSrc.startsWith('/api/')
-      ? `${baseSrc}${baseSrc.includes('?') ? '&' : '?'}r=${retryNonce}`
-      : baseSrc;
-
   return (
     <>
       {photoStatus === 'loading' && (
-        <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-black/45 text-white/85">
+        <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#120A10]/65 text-white/85">
           <Loader2 className="w-6 h-6 animate-spin text-rose-300" />
           <span className="text-xs">正在加载照片…</span>
         </div>
@@ -255,6 +336,7 @@ function LightboxMediaStage({ item, alt }: { item: GalleryItem; alt: string }) {
           <button
             type="button"
             onClick={() => {
+              mediaUrlMemory.clearForRetry(item.id);
               setPhotoIdx(0);
               setPhotoStatus('loading');
               setRetryNonce((n) => n + 1);
@@ -269,11 +351,15 @@ function LightboxMediaStage({ item, alt }: { item: GalleryItem; alt: string }) {
         <img
           ref={imgRef}
           key={`${item.id}-${photoIdx}-${retryNonce}`}
-          src={imgSrc}
+          src={currentPhotoSrc}
           alt={alt}
           decoding="async"
-          onLoad={() => setPhotoStatus('loaded')}
+          onLoad={() => {
+            mediaUrlMemory.markLoaded(item.id, currentPhotoSrc, window.location.origin);
+            setPhotoStatus('loaded');
+          }}
           onError={() => {
+            mediaUrlMemory.markFailed(item.id, currentPhotoSrc, Date.now(), window.location.origin);
             if (photoIdx + 1 < photoCandidates.length) {
               setPhotoIdx((prev) => prev + 1);
               setPhotoStatus('loading');
@@ -302,7 +388,7 @@ export interface GalleryLightboxProps {
   onDelete: (id: string) => void | Promise<void>;
 }
 
-export function GalleryLightbox({
+export const GalleryLightbox = memo(function GalleryLightbox({
   item,
   items,
   currentUser,
@@ -316,6 +402,8 @@ export function GalleryLightbox({
   onDelete
 }: GalleryLightboxProps) {
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const currentIndex = items.findIndex((it) => it.id === item.id);
   const hasMultiple = items.length > 1 && currentIndex >= 0;
   const hasPrev = hasMultiple && currentIndex > 0;
@@ -329,11 +417,21 @@ export function GalleryLightbox({
     if (hasNext) onSelect(items[currentIndex + 1]);
   }, [hasNext, items, currentIndex, onSelect]);
 
+  // 锁定底层页面滚动并接入 Android 系统返回键 / 浏览器后退关闭
+  useEffect(() => {
+    const releaseScroll = lockBodyScroll();
+    const unregisterBack = registerOverlayBack(() => onCloseRef.current());
+    return () => {
+      unregisterBack();
+      releaseScroll();
+    };
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
       } else if (e.key === 'ArrowLeft' && hasPrev) {
         e.preventDefault();
         goPrev();
@@ -344,7 +442,7 @@ export function GalleryLightbox({
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [onClose, hasPrev, hasNext, goPrev, goNext]);
+  }, [hasPrev, hasNext, goPrev, goNext]);
 
   if (typeof document === 'undefined') return null;
 
@@ -366,7 +464,7 @@ export function GalleryLightbox({
       aria-modal="true"
       aria-label="相册大图预览"
       onClick={onClose}
-      className="fixed inset-0 z-[60] bg-[#120A10]/94 flex flex-col items-center justify-between gap-2.5 sm:gap-3 pt-[calc(0.875rem+var(--safe-top))] pb-[calc(0.875rem+var(--safe-bottom))] px-3.5 sm:p-6 animate-opacity-in"
+      className="fixed inset-0 z-[60] bg-[#120A10] flex flex-col items-center justify-between gap-2.5 sm:gap-3 pt-[calc(0.875rem+var(--safe-top))] pb-[calc(0.875rem+var(--safe-bottom))] px-3.5 sm:p-6 overscroll-none"
     >
       {/* 顶部详细信息栏（标题、可见范围、序号、日期、上传者与来源） */}
       <div
@@ -403,20 +501,26 @@ export function GalleryLightbox({
         </div>
         <button
           type="button"
-          onClick={onClose}
+          onClick={(e) => {
+            e.stopPropagation();
+            onClose();
+          }}
           aria-label="关闭窗口"
-          className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 transition-colors"
+          className="w-9 h-9 rounded-full bg-white/18 hover:bg-white/28 border border-white/15 flex items-center justify-center shrink-0 transition-colors"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
-      {/* 中央自适应媒体舞台（无多层 backdrop-filter / transform，兼容 Android WebView 竖横图渲染） */}
+      {/* 中央自适应媒体舞台（100% 不透明根底 + 无动画离屏层/无 backdrop-filter/无 transform，避免 Android WebView 合成器裁切） */}
       <div
         onClick={(e) => e.stopPropagation()}
         onTouchStart={(e) => {
           if (item.mediaType !== 'photo' || !hasMultiple || e.touches.length !== 1) return;
           touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        }}
+        onTouchCancel={() => {
+          touchStartRef.current = null;
         }}
         onTouchEnd={(e) => {
           const start = touchStartRef.current;
@@ -429,9 +533,13 @@ export function GalleryLightbox({
             else goNext();
           }
         }}
-        className="w-full max-w-3xl flex-1 min-h-0 rounded-[22px] sm:rounded-[24px] overflow-hidden shadow-2xl border border-white/15 relative bg-black flex items-center justify-center"
+        className={`w-full max-w-3xl flex-1 min-h-0 rounded-[22px] sm:rounded-[24px] overflow-hidden shadow-2xl border border-white/15 relative bg-black flex items-center justify-center ${
+          item.mediaType === 'photo' ? 'touch-none' : ''
+        }`}
       >
-        <LightboxMediaStage item={item} alt={displayTitle} />
+        <div className="relative w-full h-full flex items-center justify-center">
+          <LightboxMediaStage item={item} alt={displayTitle} />
+        </div>
 
         {hasMultiple && (
           <div className="pointer-events-none absolute inset-y-0 inset-x-2.5 flex items-center justify-between z-20">
@@ -545,13 +653,14 @@ export function GalleryLightbox({
     </div>,
     document.body
   );
-}
+});
 
 export const GalleryApp = memo(function GalleryApp({
   currentUser,
   users,
   isDark,
   onR2Update,
+  onLightboxChange,
   showToast
 }: GalleryAppProps) {
   const [scope, setScope] = useState<MediaVisibility>('shared');
@@ -570,6 +679,17 @@ export const GalleryApp = memo(function GalleryApp({
   const [updatingVisibilityId, setUpdatingVisibilityId] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const deletingIdRef = useRef<string | null>(null);
+  const updatingVisibilityIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    onLightboxChange?.(Boolean(selectedItem));
+    return () => {
+      onLightboxChange?.(false);
+    };
+  }, [selectedItem, onLightboxChange]);
+
+  const handleCloseLightbox = useCallback(() => setSelectedItem(null), []);
 
   const muted = isDark ? 'text-pink-200/65' : 'text-[#7D5C6B]';
   const cardStyle = isDark ? 'journal-card-dark' : 'journal-card-light';
@@ -758,8 +878,9 @@ export const GalleryApp = memo(function GalleryApp({
 
   const handleToggleVisibility = useCallback(
     async (item: GalleryItem) => {
-      if (updatingVisibilityId) return;
+      if (updatingVisibilityIdRef.current) return;
       const nextVisibility: MediaVisibility = item.visibility === 'private' ? 'shared' : 'private';
+      updatingVisibilityIdRef.current = item.id;
       setUpdatingVisibilityId(item.id);
       try {
         const res = await apiFetch<{ id: string; visibility: MediaVisibility }>(
@@ -781,15 +902,17 @@ export const GalleryApp = memo(function GalleryApp({
       } catch (err) {
         showToast(err instanceof Error ? err.message : '切换分区失败');
       } finally {
+        updatingVisibilityIdRef.current = null;
         setUpdatingVisibilityId(null);
       }
     },
-    [updatingVisibilityId, showToast]
+    [showToast]
   );
 
   const handleDelete = useCallback(
     async (id: string) => {
-      if (deletingId) return;
+      if (deletingIdRef.current) return;
+      deletingIdRef.current = id;
       setDeletingId(id);
       try {
         const res = await apiFetch<{ ok: boolean; id: string; r2Usage: R2UsageSummary }>(
@@ -803,15 +926,12 @@ export const GalleryApp = memo(function GalleryApp({
       } catch (err) {
         showToast(err instanceof Error ? err.message : '删除失败');
       } finally {
+        deletingIdRef.current = null;
         setDeletingId(null);
       }
     },
-    [deletingId, onR2Update, showToast]
+    [onR2Update, showToast]
   );
-
-  const handleCloseLightbox = useCallback(() => {
-    setSelectedItem(null);
-  }, []);
 
   const overallUploadPercent = uploadBatch
     ? Math.min(
@@ -935,7 +1055,7 @@ export const GalleryApp = memo(function GalleryApp({
           type="button"
           disabled={Boolean(uploadBatch)}
           onClick={handleToggleUploadPanel}
-          className={`px-3.5 py-1.5 rounded-full bg-gradient-to-r from-rose-500 to-pink-500 text-white text-xs font-semibold flex items-center gap-1.5 active:scale-95 transition-transform shadow-sm disabled:opacity-65 ${
+          className={`px-3.5 py-1.5 rounded-full bg-[#F43F5E] bg-gradient-to-r from-rose-500 to-pink-500 text-white text-xs font-semibold flex items-center gap-1.5 active:scale-95 transition-transform shadow-sm disabled:opacity-65 ${
             uploadPanelOpen ? 'ring-2 ring-rose-300/60' : ''
           }`}
         >
@@ -1149,7 +1269,7 @@ export const GalleryApp = memo(function GalleryApp({
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-2.5 gap-y-1.5 sm:gap-x-3 sm:gap-y-2 pt-0.5">
             {items.map((item, idx) => {
               const caption = formatPhotoDisplayTitle(item.title, {
                 location: item.location,
@@ -1157,12 +1277,12 @@ export const GalleryApp = memo(function GalleryApp({
                 isVideo: item.mediaType === 'video'
               });
               return (
-                <div key={item.id} className="gallery-cell-opt pt-1">
+                <div key={item.id} className="gallery-card-opt pt-1.5 pb-1 px-0.5">
                   <button
                     type="button"
                     onClick={() => setSelectedItem(item)}
                     aria-label={`查看${item.mediaType === 'video' ? '视频' : '照片'}：${caption.text}（${item.takenDate}）`}
-                    className={`group relative rounded-[20px] border p-1.5 block w-full text-left cursor-pointer transition-transform hover:-translate-y-0.5 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
+                    className={`group relative rounded-[20px] border p-1.5 block w-full text-left cursor-pointer transition-transform duration-150 sm:hover:-translate-y-0.5 active:scale-[0.97] touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
                       isDark ? 'journal-polaroid-dark' : 'journal-polaroid-light'
                     }`}
                   >
@@ -1172,7 +1292,7 @@ export const GalleryApp = memo(function GalleryApp({
                       } !w-9 !h-2 !px-0 !-top-1`}
                       aria-hidden="true"
                     />
-                    <div className="relative aspect-square w-full rounded-[14px] overflow-hidden bg-rose-50/60 dark:bg-black/25">
+                    <div className="relative aspect-square w-full rounded-[14px] overflow-hidden bg-rose-50/75 dark:bg-black/25">
                       {item.thumbUrl || item.mediaType === 'photo' ? (
                         <GalleryThumbImage item={item} alt={caption.text} eager={idx < 6} />
                       ) : (
@@ -1215,7 +1335,7 @@ export const GalleryApp = memo(function GalleryApp({
         </>
       )}
 
-      {/* 全屏大图 Lightbox（Portal 至 body，避免多层 backdrop-filter 与 transform 在 Android WebView 引发合成器裁切） */}
+      {/* 全屏大图 Lightbox（Portal 至 body，100% 不透明根底避免 Android WebView 合成器裁切） */}
       {selectedItem && (
         <GalleryLightbox
           item={selectedItem}

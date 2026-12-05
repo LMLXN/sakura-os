@@ -1,10 +1,12 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Heart, Loader2, MapPin, Send, Trash2, Upload, X } from 'lucide-react';
+import { AlertCircle, Heart, Loader2, MapPin, RotateCcw, Send, Trash2, Upload, X } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { formatRelativeTime } from '../../lib/calendar';
 import { uploadPhotoToR2 } from '../../lib/mediaUpload';
 import { useMinuteClock } from '../../lib/useClock';
+import { lockBodyScroll, registerOverlayBack } from '../../lib/overlayBack';
+import { buildOrderedPhotoCandidates, mediaUrlMemory } from '../../../shared/galleryMedia';
 import { computeReadWatermarkFromMoments } from '../../../shared/momentsUnread';
 import { ErrorRetryCard, JournalSkeleton } from '../Skeletons';
 import { UserAvatar } from '../UserAvatar';
@@ -31,6 +33,7 @@ interface JournalAppProps {
   onR2Update: (usage: R2UsageSummary) => void;
   onMomentsCountChange: (count: number) => void;
   onMomentsViewed: (payload: { totalCount: number; readCursor: MomentsReadWatermark }) => void;
+  onLightboxChange?: (open: boolean) => void;
   showToast: (msg: string) => void;
 }
 
@@ -157,9 +160,21 @@ const MomentCard = memo(function MomentCard({
                     alt={p.title || '碎碎念照片'}
                     loading="lazy"
                     decoding="async"
+                    onLoad={(e) => {
+                      const loadedSrc = e.currentTarget.currentSrc || e.currentTarget.src;
+                      if (loadedSrc) {
+                        mediaUrlMemory.markLoaded(p.id, loadedSrc, window.location.origin);
+                      }
+                    }}
                     onError={(e) => {
                       if (!e.currentTarget.dataset.fallbackApplied) {
                         e.currentTarget.dataset.fallbackApplied = '1';
+                        mediaUrlMemory.markFailed(
+                          p.id,
+                          e.currentTarget.src,
+                          Date.now(),
+                          window.location.origin
+                        );
                         e.currentTarget.src = `/api/gallery/${encodeURIComponent(p.id)}/media?variant=thumb`;
                       }
                     }}
@@ -251,6 +266,7 @@ export const JournalApp = memo(function JournalApp({
   onR2Update,
   onMomentsCountChange,
   onMomentsViewed,
+  onLightboxChange,
   showToast
 }: JournalAppProps) {
   const nowMs = useMinuteClock(true);
@@ -266,6 +282,9 @@ export const JournalApp = memo(function JournalApp({
   const [uploadPercent, setUploadPercent] = useState(0);
   const [lightboxMedia, setLightboxMedia] = useState<MediaAttachment | null>(null);
   const [lightboxSrcIdx, setLightboxSrcIdx] = useState(0);
+  const [lightboxStatus, setLightboxStatus] = useState<'loading' | 'loaded' | 'error'>('loading');
+  const [lightboxRetryNonce, setLightboxRetryNonce] = useState(0);
+  const lightboxImgRef = useRef<HTMLImageElement | null>(null);
   const totalCountRef = useRef(0);
   const publishingRef = useRef(false);
   const lastSilentRefreshRef = useRef(0);
@@ -365,6 +384,16 @@ export const JournalApp = memo(function JournalApp({
     pendingPhotosRef.current = pendingPhotos;
   }, [pendingPhotos]);
 
+  const lightboxSources = useMemo(() => {
+    if (!lightboxMedia) return [];
+    return buildOrderedPhotoCandidates(lightboxMedia, {
+      cachedUrl: lightboxRetryNonce > 0 ? null : mediaUrlMemory.getResolvedUrl(lightboxMedia.id),
+      preferSameOrigin: mediaUrlMemory.shouldPreferSameOrigin(),
+      retryNonce: lightboxRetryNonce,
+      includeOriginal: true
+    });
+  }, [lightboxMedia, lightboxRetryNonce]);
+
   useEffect(() => {
     return () => {
       pendingPhotosRef.current.forEach((p) => URL.revokeObjectURL(p.previewUrl));
@@ -372,8 +401,13 @@ export const JournalApp = memo(function JournalApp({
   }, []);
 
   useEffect(() => {
+    onLightboxChange?.(Boolean(lightboxMedia));
     if (!lightboxMedia) return;
     setLightboxSrcIdx(0);
+    setLightboxStatus('loading');
+    setLightboxRetryNonce(0);
+    const releaseScroll = lockBodyScroll();
+    const unregisterBack = registerOverlayBack(() => setLightboxMedia(null));
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -381,8 +415,46 @@ export const JournalApp = memo(function JournalApp({
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [lightboxMedia]);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      unregisterBack();
+      releaseScroll();
+      onLightboxChange?.(false);
+    };
+  }, [lightboxMedia, onLightboxChange]);
+
+  const currentLightboxSrc = lightboxMedia
+    ? lightboxSources[lightboxSrcIdx] || lightboxMedia.originalUrl
+    : '';
+
+  useEffect(() => {
+    if (!lightboxMedia || !currentLightboxSrc) return;
+    const img = lightboxImgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
+      mediaUrlMemory.markLoaded(lightboxMedia.id, currentLightboxSrc, window.location.origin);
+      setLightboxStatus('loaded');
+    }
+  }, [lightboxMedia, currentLightboxSrc, lightboxSrcIdx, lightboxRetryNonce]);
+
+  useEffect(() => {
+    if (!lightboxMedia || lightboxStatus !== 'loading') return;
+    const hasNext = lightboxSrcIdx + 1 < lightboxSources.length;
+    const timer = window.setTimeout(() => {
+      const img = lightboxImgRef.current;
+      if (img && img.complete && img.naturalWidth > 0) {
+        mediaUrlMemory.markLoaded(lightboxMedia.id, currentLightboxSrc, window.location.origin);
+        setLightboxStatus('loaded');
+        return;
+      }
+      mediaUrlMemory.markFailed(lightboxMedia.id, currentLightboxSrc, Date.now(), window.location.origin);
+      if (hasNext) {
+        setLightboxSrcIdx((prev) => prev + 1);
+      } else {
+        setLightboxStatus('error');
+      }
+    }, hasNext ? 6_000 : 10_000);
+    return () => window.clearTimeout(timer);
+  }, [lightboxMedia, lightboxStatus, lightboxSrcIdx, lightboxSources.length, currentLightboxSrc]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
@@ -670,53 +742,85 @@ export const JournalApp = memo(function JournalApp({
         </div>
       )}
 
-      {/* 全屏大图预览（无多层 backdrop-filter / transform，避免 Android WebView 合成器裁切） */}
+      {/* 全屏大图预览（100% 不透明根底 + 无动画离屏层/无 backdrop-filter，避免 Android WebView 合成器裁切） */}
       {lightboxMedia &&
         typeof document !== 'undefined' &&
         createPortal(
-          (() => {
-            const sources = Array.from(
-              new Set(
-                [
-                  lightboxMedia.thumbUrl,
-                  `/api/gallery/${encodeURIComponent(lightboxMedia.id)}/media?variant=thumb`,
-                  lightboxMedia.originalUrl,
-                  `/api/gallery/${encodeURIComponent(lightboxMedia.id)}/media?variant=original`
-                ].filter(Boolean)
-              )
-            );
-            const currentSrc = sources[lightboxSrcIdx] || lightboxMedia.originalUrl;
-            return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="原图预览"
+            onClick={() => setLightboxMedia(null)}
+            className="fixed inset-0 z-[60] bg-[#120A10] flex items-center justify-center pt-[calc(1rem+var(--safe-top))] pb-[calc(1rem+var(--safe-bottom))] px-4 overscroll-none"
+          >
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setLightboxMedia(null);
+              }}
+              aria-label="关闭窗口"
+              className="absolute top-[calc(1rem+var(--safe-top))] right-4 z-20 w-9 h-9 rounded-full bg-white/18 hover:bg-white/28 border border-white/15 text-white flex items-center justify-center"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            {lightboxStatus === 'loading' && (
+              <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#120A10]/65 text-white/85">
+                <Loader2 className="w-6 h-6 animate-spin text-rose-300" />
+                <span className="text-xs">正在加载照片…</span>
+              </div>
+            )}
+            {lightboxStatus === 'error' ? (
               <div
-                role="dialog"
-                aria-modal="true"
-                aria-label="原图预览"
-                onClick={() => setLightboxMedia(null)}
-                className="fixed inset-0 z-[60] bg-[#120A10]/94 flex items-center justify-center p-4 animate-opacity-in"
+                onClick={(e) => e.stopPropagation()}
+                className="flex flex-col items-center justify-center gap-3 px-6 text-center text-white/85"
               >
+                <AlertCircle className="w-7 h-7 text-rose-300" />
+                <p className="text-xs leading-relaxed">照片暂时加载失败，可能是网络波动导致</p>
                 <button
                   type="button"
-                  onClick={() => setLightboxMedia(null)}
-                  aria-label="关闭窗口"
-                  className="absolute top-[calc(1rem+var(--safe-top))] right-4 w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-                <img
-                  key={`${lightboxMedia.id}-${lightboxSrcIdx}`}
-                  src={currentSrc}
-                  alt={lightboxMedia.title || '碎碎念照片'}
-                  onClick={(e) => e.stopPropagation()}
-                  onError={() => {
-                    if (lightboxSrcIdx + 1 < sources.length) {
-                      setLightboxSrcIdx((prev) => prev + 1);
-                    }
+                  onClick={() => {
+                    mediaUrlMemory.clearForRetry(lightboxMedia.id);
+                    setLightboxSrcIdx(0);
+                    setLightboxStatus('loading');
+                    setLightboxRetryNonce((n) => n + 1);
                   }}
-                  className="max-w-full max-h-[85vh] rounded-2xl object-contain shadow-2xl"
-                />
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold active:scale-95 transition-transform"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>重新加载</span>
+                </button>
               </div>
-            );
-          })(),
+            ) : (
+              <img
+                ref={lightboxImgRef}
+                key={`${lightboxMedia.id}-${lightboxSrcIdx}-${lightboxRetryNonce}`}
+                src={currentLightboxSrc}
+                alt={lightboxMedia.title || '碎碎念照片'}
+                decoding="async"
+                onClick={(e) => e.stopPropagation()}
+                onLoad={() => {
+                  mediaUrlMemory.markLoaded(lightboxMedia.id, currentLightboxSrc, window.location.origin);
+                  setLightboxStatus('loaded');
+                }}
+                onError={() => {
+                  mediaUrlMemory.markFailed(
+                    lightboxMedia.id,
+                    currentLightboxSrc,
+                    Date.now(),
+                    window.location.origin
+                  );
+                  if (lightboxSrcIdx + 1 < lightboxSources.length) {
+                    setLightboxSrcIdx((prev) => prev + 1);
+                    setLightboxStatus('loading');
+                  } else {
+                    setLightboxStatus('error');
+                  }
+                }}
+                className="max-w-full max-h-[85vh] rounded-2xl object-contain shadow-2xl select-none"
+              />
+            )}
+          </div>,
           document.body
         )}
     </div>
