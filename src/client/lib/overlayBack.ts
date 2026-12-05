@@ -35,6 +35,14 @@ const controller = createOverlayBackController({
       // ignore restricted history environments
     }
   },
+  replaceState: (state) => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.history.replaceState(state, '');
+    } catch {
+      // ignore restricted history environments
+    }
+  },
   go: (delta) => {
     if (typeof window === 'undefined') return;
     try {
@@ -48,6 +56,7 @@ const controller = createOverlayBackController({
 function ensurePopStateListener(): void {
   if (installed || typeof window === 'undefined') return;
   installed = true;
+  controller.resetStaleDepth();
   window.addEventListener('popstate', (event) => {
     controller.handlePopState(event.state);
   });

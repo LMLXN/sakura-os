@@ -3,6 +3,7 @@ export const OVERLAY_DEPTH_KEY = '__sakuraOverlayDepth';
 export interface HistoryPort {
   getState: () => unknown;
   pushState: (state: unknown) => void;
+  replaceState?: (state: unknown) => void;
   go: (delta: number) => void;
   scheduleMicrotask?: (fn: () => void) => void;
 }
@@ -38,6 +39,24 @@ export function createOverlayBackController(port: HistoryPort) {
   };
 
   return {
+    resetStaleDepth(): void {
+      if (stack.length > 0) return;
+      const currentState = port.getState();
+      if (getOverlayDepth(currentState) <= 0 || !port.replaceState) return;
+      const baseState =
+        currentState && typeof currentState === 'object'
+          ? (currentState as Record<string, unknown>)
+          : {};
+      try {
+        port.replaceState({
+          ...baseState,
+          [OVERLAY_DEPTH_KEY]: 0
+        });
+      } catch {
+        // ignore restricted history environments
+      }
+    },
+
     register(onClose: () => void): () => void {
       const id = ++nextId;
       stack.push({ id, onClose });

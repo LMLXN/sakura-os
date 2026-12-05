@@ -151,4 +151,29 @@ describe('overlayHistory Android/browser Back navigation stack', () => {
     assert.equal(ctrl.getStackDepth(), 0);
     assert.equal(goCalled, 0);
   });
+
+  it('clears stale overlay depth left behind by a browser page reload', () => {
+    let state: unknown = { __sakuraOverlayDepth: 2, preserved: 'ok' };
+    let pushCount = 0;
+    const ctrl = createOverlayBackController({
+      getState: () => state,
+      pushState: (next) => {
+        pushCount += 1;
+        state = next;
+      },
+      replaceState: (next) => {
+        state = next;
+      },
+      go: () => {}
+    });
+
+    ctrl.resetStaleDepth();
+    assert.equal(getOverlayDepth(state), 0);
+    assert.equal((state as Record<string, unknown>).preserved, 'ok');
+
+    const unreg = ctrl.register(() => {});
+    assert.equal(pushCount, 1);
+    assert.equal(getOverlayDepth(state), 1);
+    unreg();
+  });
 });
