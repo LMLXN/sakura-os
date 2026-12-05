@@ -69,6 +69,7 @@ const SPLASH_SESSION_KEY = 'sakuraos_splash_shown';
 const AVATARS_CACHE_KEY = 'sakuraos_avatars_cache';
 const BACKGROUND_REFRESH_MS = 30_000;
 const FOREGROUND_REFRESH_THROTTLE_MS = 15_000;
+const NICKNAMES_CACHE_KEY = 'sakuraos_nicknames_cache';
 
 function getMomentsSeenCacheKey(userId: UserId): string {
   return `sakuraos_moments_seen_${userId}`;
@@ -77,6 +78,28 @@ function getMomentsSeenCacheKey(userId: UserId): string {
 function saveCachedMomentsWatermark(userId: UserId, watermark: MomentsReadWatermark) {
   try {
     localStorage.setItem(getMomentsSeenCacheKey(userId), JSON.stringify(watermark));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadCachedNicknames(): { A: string | null; B: string | null } {
+  try {
+    const raw = localStorage.getItem(NICKNAMES_CACHE_KEY);
+    if (!raw) return { A: null, B: null };
+    const parsed = JSON.parse(raw) as { A?: unknown; B?: unknown };
+    return {
+      A: typeof parsed.A === 'string' && parsed.A.trim() ? parsed.A.trim() : null,
+      B: typeof parsed.B === 'string' && parsed.B.trim() ? parsed.B.trim() : null
+    };
+  } catch {
+    return { A: null, B: null };
+  }
+}
+
+function saveCachedNicknames(nicknames: { A: string | null; B: string | null }) {
+  try {
+    localStorage.setItem(NICKNAMES_CACHE_KEY, JSON.stringify(nicknames));
   } catch {
     // ignore storage errors
   }
@@ -184,6 +207,9 @@ export default function App() {
   const [showSplash, setShowSplash] = useState<boolean>(shouldShowInitialSplash);
   const [cachedAvatars, setCachedAvatars] = useState<{ A: string | null; B: string | null }>(
     loadCachedAvatars
+  );
+  const [cachedNicknames, setCachedNicknames] = useState<{ A: string | null; B: string | null }>(
+    loadCachedNicknames
   );
   const [activeApp, setActiveApp] = useState<AppId | null>(null);
   const [journalRefreshSignal, setJournalRefreshSignal] = useState<number>(0);
@@ -305,6 +331,12 @@ export default function App() {
       };
       setCachedAvatars(nextAvatars);
       saveCachedAvatars(nextAvatars);
+      const nextNicknames = {
+        A: payload.users.A.name || null,
+        B: payload.users.B.name || null
+      };
+      setCachedNicknames(nextNicknames);
+      saveCachedNicknames(nextNicknames);
       setNeedsAuth(false);
     } catch (err) {
       if (err instanceof ApiError && (err.status === 401 || err.code === 'AUTH_REQUIRED')) {
@@ -924,6 +956,80 @@ export default function App() {
     [applyAvatarUpdate, showToast]
   );
 
+  const applyNicknameUpdate = useCallback(
+    (
+      targetId: UserId,
+      next: { name: string; defaultName: string; hasCustomNickname: boolean }
+    ) => {
+      setData((prev) => {
+        if (!prev) return prev;
+        const patch = {
+          name: next.name,
+          defaultName: next.defaultName,
+          hasCustomNickname: next.hasCustomNickname
+        };
+        const nextUsers = {
+          ...prev.users,
+          [targetId]: { ...prev.users[targetId], ...patch }
+        };
+        return {
+          ...prev,
+          users: nextUsers,
+          user: prev.user.id === targetId ? { ...prev.user, ...patch } : prev.user,
+          partner: prev.partner.id === targetId ? { ...prev.partner, ...patch } : prev.partner
+        };
+      });
+      setCachedNicknames((prev) => {
+        const updated = { ...prev, [targetId]: next.name };
+        saveCachedNicknames(updated);
+        return updated;
+      });
+    },
+    []
+  );
+
+  const handleUpdateNickname = useCallback(
+    async (nickname: string) => {
+      try {
+        const res = await apiFetch<{
+          userId: UserId;
+          name: string;
+          defaultName: string;
+          hasCustomNickname: boolean;
+        }>('/api/settings/nickname', {
+          method: 'PUT',
+          body: JSON.stringify({ nickname })
+        });
+        applyNicknameUpdate(res.userId, res);
+        void syncNativePushBridge();
+        showToast(`昵称已更新为「${res.name}」✨`);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '更新昵称失败');
+        throw err;
+      }
+    },
+    [applyNicknameUpdate, showToast]
+  );
+
+  const handleResetNickname = useCallback(async () => {
+    try {
+      const res = await apiFetch<{
+        userId: UserId;
+        name: string;
+        defaultName: string;
+        hasCustomNickname: boolean;
+      }>('/api/settings/nickname', {
+        method: 'DELETE'
+      });
+      applyNicknameUpdate(res.userId, res);
+      void syncNativePushBridge();
+      showToast(`已恢复默认昵称「${res.name}」`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '恢复默认昵称失败');
+      throw err;
+    }
+  }, [applyNicknameUpdate, showToast]);
+
   const renderWidgets = (desktopLayout: boolean) => {
     if (!data) return null;
     return (
@@ -1236,6 +1342,8 @@ export default function App() {
             onLogout={handleLogout}
             onUploadAvatar={handleUploadAvatar}
             onResetAvatar={handleResetAvatar}
+            onUpdateNickname={handleUpdateNickname}
+            onResetNickname={handleResetNickname}
           />
         );
       case 'gallery':
@@ -1274,8 +1382,8 @@ export default function App() {
       {showSplash && (
         <SakuraSplash
           isDark={isDark}
-          userAName={data?.users.A.name ?? '苇苇'}
-          userBName={data?.users.B.name ?? 'LM'}
+          userAName={data?.users.A.name ?? cachedNicknames.A ?? '苇苇'}
+          userBName={data?.users.B.name ?? cachedNicknames.B ?? 'LM'}
           avatarAUrl={data?.users.A.avatarUrl ?? cachedAvatars.A}
           avatarBUrl={data?.users.B.avatarUrl ?? cachedAvatars.B}
           bootSettled={Boolean(data || needsAuth || bootError)}
@@ -1360,9 +1468,16 @@ export default function App() {
         <main className="relative z-10 max-w-[520px] mx-auto min-h-screen flex flex-col px-4 pt-[calc(1rem+var(--safe-top))] pb-[calc(7rem+var(--safe-bottom))]">
           <header className="mb-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2 px-1">
-              <h1 className={`font-journal-display text-xl font-bold tracking-tight truncate ${strongText}`}>
-                你好，{data.user.name}
-              </h1>
+              <button
+                type="button"
+                onClick={() => setActiveApp('settings')}
+                title="修改我的头像与昵称"
+                className="min-w-0 flex-1 text-left active:opacity-75 transition-opacity"
+              >
+                <h1 className={`font-journal-display text-xl font-bold tracking-tight truncate ${strongText}`}>
+                  你好，{data.user.name}
+                </h1>
+              </button>
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
@@ -1380,6 +1495,8 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setActiveApp('settings')}
+                  aria-label="打开头像、昵称与设置"
+                  title="头像、昵称与系统设置"
                   className="rounded-full shadow-md active:scale-95 transition-transform"
                 >
                   <UserAvatar
@@ -1586,14 +1703,16 @@ export default function App() {
 
             <div className="flex items-center gap-2 shrink-0">
               <span
-                className={`hidden lg:flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold ${
+                className={`hidden lg:flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold max-w-[260px] ${
                   isDark
                     ? 'bg-emerald-500/15 border-emerald-400/25 text-emerald-200'
                     : 'bg-[#EAF7EE] border-[#C6E8D0] text-[#1E7743]'
                 }`}
               >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                {data.users.A.name} &amp; {data.users.B.name} 专属手作空间
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  {data.users.A.name} &amp; {data.users.B.name} 专属手作空间
+                </span>
               </span>
 
               <button
@@ -1614,7 +1733,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActiveApp('settings')}
-                title="查看身份与系统设置"
+                title="查看头像、昵称与系统设置"
                 className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border font-bold transition-colors ${
                   isDark
                     ? 'bg-white/8 border-pink-200/18 text-pink-50 hover:border-pink-300/40'
@@ -1626,7 +1745,7 @@ export default function App() {
                   className="w-5 h-5"
                   textClassName="text-[11px] text-white"
                 />
-                <span>{data.user.name}</span>
+                <span className="max-w-[120px] truncate">{data.user.name}</span>
               </button>
 
               <div

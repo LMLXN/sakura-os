@@ -1,3 +1,4 @@
+import { normalizeUserNicknamesConfig } from '../../shared/userNickname';
 import type {
   AnniversaryConfig,
   BucketCategoryItem,
@@ -6,7 +7,8 @@ import type {
   PushConfig,
   UserAvatarEntry,
   UserAvatarsConfig,
-  UserId
+  UserId,
+  UserNicknamesConfig
 } from '../types';
 import {
   type MomentsReadWatermark,
@@ -352,6 +354,20 @@ export async function setUserAvatarsConfig(
 
 export function buildAvatarUrl(userId: UserId, entry?: UserAvatarEntry | null): string | null {
   return entry?.key ? `/api/settings/avatar/${userId}?v=${entry.updatedAt}` : null;
+}
+
+export const USER_NICKNAMES_KEY = 'user_nicknames';
+
+export async function getUserNicknamesConfig(db: D1Database): Promise<UserNicknamesConfig> {
+  const raw = await getSettingJson<unknown>(db, USER_NICKNAMES_KEY, {});
+  return normalizeUserNicknamesConfig(raw);
+}
+
+export async function setUserNicknamesConfig(
+  db: D1Database,
+  config: UserNicknamesConfig
+): Promise<void> {
+  await setSettingJson(db, USER_NICKNAMES_KEY, normalizeUserNicknamesConfig(config));
 }
 
 export async function getAnniversaryConfig(db: D1Database): Promise<AnniversaryConfig> {

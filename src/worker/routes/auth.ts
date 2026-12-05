@@ -1,6 +1,16 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { type AppEnv, buildUserProfile } from '../types';
+import {
+  type AppEnv,
+  type UserAvatarsConfig,
+  type UserNicknamesConfig,
+  buildUserProfile
+} from '../types';
+import {
+  buildAvatarUrl,
+  getUserAvatarsConfig,
+  getUserNicknamesConfig
+} from '../services/settingsStore';
 import {
   SESSION_COOKIE_NAME,
   buildClearSessionCookieHeader,
@@ -29,7 +39,12 @@ authRoutes.post('/login', async (c) => {
     );
   }
 
-  const userId = resolveUserByIdentifier(c.env, parsed.data.identifier);
+  const [nicknames, avatarsConfig] = await Promise.all([
+    getUserNicknamesConfig(c.env.DB).catch((): UserNicknamesConfig => ({})),
+    getUserAvatarsConfig(c.env.DB).catch((): UserAvatarsConfig => ({}))
+  ]);
+
+  const userId = resolveUserByIdentifier(c.env, parsed.data.identifier, nicknames);
   if (!userId) {
     return c.json(
       { error: '未识别到该邮箱或用户名，请确认后重试', code: 'IDENTITY_NOT_FOUND' },
@@ -42,7 +57,10 @@ authRoutes.post('/login', async (c) => {
 
   return c.json({
     ok: true,
-    user: buildUserProfile(c.env, userId)
+    user: buildUserProfile(c.env, userId, {
+      avatarUrl: buildAvatarUrl(userId, avatarsConfig[userId]),
+      nicknames
+    })
   });
 });
 
@@ -64,10 +82,18 @@ authRoutes.get('/me', async (c) => {
     return c.json({ authenticated: false });
   }
 
+  const [nicknames, avatarsConfig] = await Promise.all([
+    getUserNicknamesConfig(c.env.DB).catch((): UserNicknamesConfig => ({})),
+    getUserAvatarsConfig(c.env.DB).catch((): UserAvatarsConfig => ({}))
+  ]);
+
   c.header('Set-Cookie', buildSessionCookieHeader(token, isHttpsRequest(c.req.raw)));
 
   return c.json({
     authenticated: true,
-    user: buildUserProfile(c.env, session.userId)
+    user: buildUserProfile(c.env, session.userId, {
+      avatarUrl: buildAvatarUrl(session.userId, avatarsConfig[session.userId]),
+      nicknames
+    })
   });
 });

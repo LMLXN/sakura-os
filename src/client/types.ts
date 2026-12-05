@@ -5,6 +5,8 @@ export type MediaVisibility = 'shared' | 'private';
 export interface UserProfile {
   id: UserId;
   name: string;
+  defaultName?: string;
+  hasCustomNickname?: boolean;
   email: string;
   initial: string;
   badge: string;

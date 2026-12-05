@@ -1,10 +1,19 @@
+import {
+  resolveUserNicknameProfile,
+  type UserNicknamesConfig
+} from '../shared/userNickname';
+
 export type UserId = 'A' | 'B';
+
+export type { UserNicknamesConfig };
 
 export type MediaVisibility = 'shared' | 'private';
 
 export interface AuthUser {
   id: UserId;
   name: string;
+  defaultName: string;
+  hasCustomNickname: boolean;
   email: string;
   initial: string;
   badge: string;
@@ -105,34 +114,48 @@ export type AppEnv = {
   Variables: AppVariables;
 };
 
+export interface UserProfileOverrides {
+  sessionExp?: number;
+  avatarUrl?: string | null;
+  nicknames?: UserNicknamesConfig;
+}
+
 export function buildUserProfile(
   env: Env,
   id: UserId,
-  sessionExp?: number,
-  avatarUrl?: string | null
+  overrides: UserProfileOverrides = {}
 ): AuthUser {
+  const envName = id === 'A' ? env.USER_A_NAME : env.USER_B_NAME;
+  const { name, defaultName, hasCustomNickname } = resolveUserNicknameProfile(
+    id,
+    overrides.nicknames ?? {},
+    envName
+  );
+
   if (id === 'A') {
-    const name = env.USER_A_NAME || '苇苇';
     return {
       id: 'A',
       name,
+      defaultName,
+      hasCustomNickname,
       email: (env.USER_A_EMAIL || 'tao@ourspace.cc').toLowerCase(),
       initial: '🐰',
       badge: '🐰',
       avatarBg: 'from-rose-400 to-pink-500',
-      avatarUrl: avatarUrl ?? null,
-      sessionExp
+      avatarUrl: overrides.avatarUrl ?? null,
+      sessionExp: overrides.sessionExp
     };
   }
-  const name = env.USER_B_NAME || 'LM';
   return {
     id: 'B',
     name,
+    defaultName,
+    hasCustomNickname,
     email: (env.USER_B_EMAIL || 'you@ourspace.cc').toLowerCase(),
     initial: '🐶',
     badge: '🐶',
     avatarBg: 'from-fuchsia-400 to-rose-400',
-    avatarUrl: avatarUrl ?? null,
-    sessionExp
+    avatarUrl: overrides.avatarUrl ?? null,
+    sessionExp: overrides.sessionExp
   };
 }

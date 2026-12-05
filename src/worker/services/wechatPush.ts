@@ -1,5 +1,6 @@
+import { resolveUserNicknameProfile } from '../../shared/userNickname';
 import type { Env, PushConfig, PushEventType, UserId } from '../types';
-import { getPushConfig } from './settingsStore';
+import { getPushConfig, getUserNicknamesConfig } from './settingsStore';
 import { sendFcmToUser } from './fcmPush';
 
 export interface ChannelPushResult {
@@ -20,8 +21,10 @@ function getPartnerId(userId: UserId): UserId {
   return userId === 'A' ? 'B' : 'A';
 }
 
-function getUserName(env: Env, userId: UserId): string {
-  return userId === 'A' ? env.USER_A_NAME || '苇苇' : env.USER_B_NAME || 'LM';
+async function resolveActorName(env: Env, userId: UserId): Promise<string> {
+  const nicknames = await getUserNicknamesConfig(env.DB).catch(() => ({}));
+  const envName = userId === 'A' ? env.USER_A_NAME : env.USER_B_NAME;
+  return resolveUserNicknameProfile(userId, nicknames, envName).name;
 }
 
 function resolvePushPlusToken(env: Env, targetUserId: UserId): string | undefined {
@@ -289,7 +292,7 @@ export async function sendWechatPush(
       };
     }
 
-    const actorName = getUserName(env, params.actorId);
+    const actorName = await resolveActorName(env, params.actorId);
     // 业务操作推给伴侣，测试推送发给当前操作者本人
     const targetId = params.eventType === 'test' ? params.actorId : getPartnerId(params.actorId);
     const msgId = crypto.randomUUID();

@@ -1,4 +1,9 @@
-import { type Env, type UserId } from '../types';
+import {
+  normalizeNicknameInput,
+  normalizeUserNicknamesConfig,
+  resolveDefaultNickname
+} from '../../shared/userNickname';
+import { type Env, type UserId, type UserNicknamesConfig } from '../types';
 
 export const SESSION_COOKIE_NAME = 'sakura_session';
 // RFC 6265bis / Chrome 上限为 400 天；每次访问 /api/bootstrap 或 /api/auth/me 时自动滑动续期以实现永久有效
@@ -68,21 +73,36 @@ export function getCookie(cookieHeader: string | undefined, name: string): strin
   return null;
 }
 
-export function resolveUserByIdentifier(env: Env, rawIdentifier: string): UserId | null {
-  const normalized = rawIdentifier.trim().toLowerCase();
+export function resolveUserByIdentifier(
+  env: Env,
+  rawIdentifier: string,
+  nicknames?: UserNicknamesConfig
+): UserId | null {
+  const normalized = normalizeNicknameInput(rawIdentifier).toLowerCase();
   if (!normalized) return null;
 
-  const candidatesA = [env.USER_A_EMAIL, env.USER_A_NAME || '苇苇']
+  const candidatesA = [env.USER_A_EMAIL, resolveDefaultNickname('A', env.USER_A_NAME)]
     .map((v) => (v || '').trim().toLowerCase())
     .filter(Boolean);
   if (candidatesA.includes(normalized)) {
     return 'A';
   }
 
-  const candidatesB = [env.USER_B_EMAIL, env.USER_B_NAME || 'LM']
+  const candidatesB = [env.USER_B_EMAIL, resolveDefaultNickname('B', env.USER_B_NAME)]
     .map((v) => (v || '').trim().toLowerCase())
     .filter(Boolean);
   if (candidatesB.includes(normalized)) {
+    return 'B';
+  }
+
+  // Fallback to unambiguous custom nicknames so users can also log in with their own updated nickname.
+  const sanitized = normalizeUserNicknamesConfig(nicknames);
+  const customA = sanitized.A?.toLowerCase();
+  const customB = sanitized.B?.toLowerCase();
+  if (customA && customA === normalized && customA !== customB) {
+    return 'A';
+  }
+  if (customB && customB === normalized && customA !== customB) {
     return 'B';
   }
 

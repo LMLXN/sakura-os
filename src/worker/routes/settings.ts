@@ -1,15 +1,23 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
+import {
+  mergeUserNicknameUpdate,
+  resolveDefaultNickname,
+  resolveUserNicknameProfile,
+  validateNickname
+} from '../../shared/userNickname';
 import type { AppEnv, UserId } from '../types';
 import {
   buildAvatarUrl,
   getHeaderSlogans,
   getPushConfig,
   getUserAvatarsConfig,
+  getUserNicknamesConfig,
   prependHeaderSlogan,
   setHeaderSlogans,
   setSettingJson,
-  setUserAvatarsConfig
+  setUserAvatarsConfig,
+  setUserNicknamesConfig
 } from '../services/settingsStore';
 import { resolveNtfyTopic, sendWechatPush } from '../services/wechatPush';
 import { countUserDeviceTokens, isFcmConfigured, upsertDeviceToken } from '../services/fcmPush';
@@ -182,6 +190,63 @@ settingsRoutes.delete('/avatar/:userId', async (c) => {
   return c.json({
     userId: targetId,
     avatarUrl: null
+  });
+});
+
+// PUT /api/settings/nickname - 更新当前登录用户自己的自定义昵称（严禁越权修改伴侣昵称）
+settingsRoutes.put('/nickname', async (c) => {
+  const user = c.get('user');
+  const body = await c.req.json().catch(() => null);
+  if (!body || typeof body !== 'object') {
+    return c.json({ error: '请输入有效的昵称' }, 400);
+  }
+
+  const payload = body as { userId?: unknown; nickname?: unknown };
+  if (payload.userId !== undefined && payload.userId !== user.id) {
+    return c.json({ error: '仅支持修改当前登录账号自己的昵称', code: 'FORBIDDEN' }, 403);
+  }
+
+  const check = validateNickname(payload.nickname);
+  if (!check.ok) {
+    return c.json({ error: check.error }, 400);
+  }
+
+  const envName = user.id === 'A' ? c.env.USER_A_NAME : c.env.USER_B_NAME;
+  const defaultName = resolveDefaultNickname(user.id, envName);
+  const current = await getUserNicknamesConfig(c.env.DB);
+  const nextConfig = mergeUserNicknameUpdate(current, user.id, check.value, defaultName);
+  await setUserNicknamesConfig(c.env.DB, nextConfig);
+
+  const resolved = resolveUserNicknameProfile(user.id, nextConfig, envName);
+  return c.json({
+    userId: user.id,
+    ...resolved
+  });
+});
+
+// DELETE /api/settings/nickname - 恢复当前登录用户自己的默认昵称
+settingsRoutes.delete('/nickname', async (c) => {
+  const user = c.get('user');
+  const queryTarget = c.req.query('userId');
+  const body = await c.req.json().catch(() => null);
+  const bodyTarget =
+    body && typeof body === 'object' ? (body as { userId?: unknown }).userId : undefined;
+  if (
+    (queryTarget !== undefined && queryTarget !== user.id) ||
+    (bodyTarget !== undefined && bodyTarget !== user.id)
+  ) {
+    return c.json({ error: '仅支持恢复当前登录账号自己的昵称', code: 'FORBIDDEN' }, 403);
+  }
+
+  const envName = user.id === 'A' ? c.env.USER_A_NAME : c.env.USER_B_NAME;
+  const current = await getUserNicknamesConfig(c.env.DB);
+  const nextConfig = mergeUserNicknameUpdate(current, user.id, null);
+  await setUserNicknamesConfig(c.env.DB, nextConfig);
+
+  const resolved = resolveUserNicknameProfile(user.id, nextConfig, envName);
+  return c.json({
+    userId: user.id,
+    ...resolved
   });
 });
 

@@ -1,5 +1,6 @@
 import { createMiddleware } from 'hono/factory';
 import { type AppEnv, buildUserProfile } from '../types';
+import { getUserNicknamesConfig } from '../services/settingsStore';
 import {
   SESSION_COOKIE_NAME,
   buildSessionCookieHeader,
@@ -31,7 +32,8 @@ export const authMiddleware = createMiddleware<AppEnv>(async (c, next) => {
     );
   }
 
-  c.set('user', buildUserProfile(c.env, session.userId));
+  const nicknames = await getUserNicknamesConfig(c.env.DB).catch(() => ({}));
+  c.set('user', buildUserProfile(c.env, session.userId, { nicknames }));
   c.set('isDevMock', isLocalhostRequest(c.req.url));
 
   // 打开首屏时滑动续期浏览器 Cookie（Max-Age=400天），配合无过期服务端 token 实现永久有效

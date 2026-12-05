@@ -8,7 +8,8 @@ import {
   getMoodPresets,
   getPushConfig,
   getR2UsageSummary,
-  getUserAvatarsConfig
+  getUserAvatarsConfig,
+  getUserNicknamesConfig
 } from '../services/settingsStore';
 import { formatGalleryRow, type MediaRow } from './gallery';
 
@@ -64,6 +65,7 @@ bootstrapRoutes.get('/', async (c) => {
     pushConfig,
     r2Usage,
     avatarsConfig,
+    nicknamesConfig,
     moodsResult,
     whispersResult,
     whispersCountRow,
@@ -81,6 +83,7 @@ bootstrapRoutes.get('/', async (c) => {
     getPushConfig(db),
     getR2UsageSummary(db, c.env.R2_LIMIT_GB),
     getUserAvatarsConfig(db),
+    getUserNicknamesConfig(db),
     db.prepare('SELECT user_id, emoji, label, updated_at FROM moods').all<MoodRow>(),
     db
       .prepare(
@@ -154,18 +157,16 @@ bootstrapRoutes.get('/', async (c) => {
     createdAt: row.created_at
   }));
 
-  const userA = buildUserProfile(
-    c.env,
-    'A',
-    user.id === 'A' ? user.sessionExp : undefined,
-    buildAvatarUrl('A', avatarsConfig.A)
-  );
-  const userB = buildUserProfile(
-    c.env,
-    'B',
-    user.id === 'B' ? user.sessionExp : undefined,
-    buildAvatarUrl('B', avatarsConfig.B)
-  );
+  const userA = buildUserProfile(c.env, 'A', {
+    sessionExp: user.id === 'A' ? user.sessionExp : undefined,
+    avatarUrl: buildAvatarUrl('A', avatarsConfig.A),
+    nicknames: nicknamesConfig
+  });
+  const userB = buildUserProfile(c.env, 'B', {
+    sessionExp: user.id === 'B' ? user.sessionExp : undefined,
+    avatarUrl: buildAvatarUrl('B', avatarsConfig.B),
+    nicknames: nicknamesConfig
+  });
 
   const recentPolaroids = await Promise.all(
     (recentPolaroidsResult.results || []).map((row) => formatGalleryRow(c.env, row, isDevMock))

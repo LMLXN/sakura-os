@@ -1,18 +1,26 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   BatteryCharging,
   Bell,
   Camera,
+  Check,
   Globe,
   Loader2,
   LogOut,
   MessageCircle,
+  Pencil,
   RotateCcw,
   ShieldCheck,
   Smartphone,
   Sparkles,
   Wifi
 } from 'lucide-react';
+import {
+  NICKNAME_MAX_LENGTH,
+  getNicknameLength,
+  normalizeNicknameInput,
+  validateNickname
+} from '../../../shared/userNickname';
 import { formatSessionRemaining } from '../../lib/calendar';
 import {
   getNativeBridge,
@@ -37,6 +45,8 @@ interface SettingsAppProps {
   onLogout: () => Promise<void>;
   onUploadAvatar: (userId: UserId, file: File) => Promise<void>;
   onResetAvatar: (userId: UserId) => Promise<void>;
+  onUpdateNickname: (nickname: string) => Promise<void>;
+  onResetNickname: () => Promise<void>;
 }
 
 const PREF_ROWS: Array<{ key: keyof PushPrefs; label: string; desc: string }> = [
@@ -60,12 +70,19 @@ export function SettingsApp({
   onTestPush,
   onLogout,
   onUploadAvatar,
-  onResetAvatar
+  onResetAvatar,
+  onUpdateNickname,
+  onResetNickname
 }: SettingsAppProps) {
   const [testing, setTesting] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [busyAvatarId, setBusyAvatarId] = useState<UserId | null>(null);
+  const [nicknameDraft, setNicknameDraft] = useState<string>(user.name);
+  const [nicknameError, setNicknameError] = useState<string | null>(null);
+  const [savingNickname, setSavingNickname] = useState(false);
+  const [resettingNickname, setResettingNickname] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const nicknameInputRef = useRef<HTMLInputElement | null>(null);
   const pendingTargetRef = useRef<UserId>('A');
   const isNativeApp = isNativeAndroidApp();
   const [keepAliveEnabled, setKeepAliveEnabled] = useState<boolean>(() => {
@@ -116,6 +133,68 @@ export function SettingsApp({
 
   const cardStyle = isDark ? 'journal-card-dark' : 'journal-card-light';
   const muted = isDark ? 'text-pink-200/65' : 'text-[#7D5C6B]';
+
+  useEffect(() => {
+    setNicknameDraft(user.name);
+    setNicknameError(null);
+  }, [user.id, user.name]);
+
+  const normalizedNicknameDraft = normalizeNicknameInput(nicknameDraft);
+  const nicknameDraftLength = getNicknameLength(normalizedNicknameDraft);
+  const isNicknameOverLimit = nicknameDraftLength > NICKNAME_MAX_LENGTH;
+  const defaultNickname = user.defaultName || user.name;
+  const hasCustomNickname = Boolean(
+    user.hasCustomNickname ?? (user.defaultName ? user.name !== user.defaultName : false)
+  );
+  const isNicknameUnchanged = normalizedNicknameDraft === user.name;
+  const busyNickname = savingNickname || resettingNickname;
+
+  const focusNicknameEditor = () => {
+    const input = nicknameInputRef.current;
+    if (!input) return;
+    input.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    input.focus();
+    input.select();
+  };
+
+  const handleSaveNickname = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (busyNickname) return;
+
+    const check = validateNickname(nicknameDraft);
+    if (!check.ok) {
+      setNicknameError(check.error);
+      return;
+    }
+    if (check.value === user.name) {
+      setNicknameDraft(user.name);
+      setNicknameError(null);
+      return;
+    }
+
+    setSavingNickname(true);
+    setNicknameError(null);
+    try {
+      await onUpdateNickname(check.value);
+    } catch (err) {
+      setNicknameError(err instanceof Error ? err.message : '保存昵称失败');
+    } finally {
+      setSavingNickname(false);
+    }
+  };
+
+  const handleResetNicknameClick = async () => {
+    if (busyNickname || !hasCustomNickname) return;
+    setResettingNickname(true);
+    setNicknameError(null);
+    try {
+      await onResetNickname();
+    } catch (err) {
+      setNicknameError(err instanceof Error ? err.message : '恢复默认昵称失败');
+    } finally {
+      setResettingNickname(false);
+    }
+  };
 
   const handleChannelChange = (channel: PushChannel) => {
     if (channel === pushConfig.channel) return;
@@ -228,16 +307,16 @@ export function SettingsApp({
         className="hidden"
       />
 
-      {/* 双人头像设置 */}
+      {/* 双人头像与昵称 */}
       <div className={`rounded-[22px] border p-4 space-y-3 ${cardStyle}`}>
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-rose-500/15 text-rose-500 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-xl bg-[#F43F5E]/15 text-[#F43F5E] flex items-center justify-center">
               <Camera className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold">双人头像设置</h3>
-              <p className={`text-[11px] ${muted}`}>支持自由上传切换两位成员头像，全站实时同步</p>
+              <h3 className="text-sm font-bold">双人头像与昵称</h3>
+              <p className={`text-[11px] ${muted}`}>支持自由更换头像与自定义自己的昵称，全站实时同步</p>
             </div>
           </div>
         </div>
@@ -253,7 +332,7 @@ export function SettingsApp({
                 className={`rounded-2xl border p-3.5 flex flex-col items-center text-center gap-2.5 ${
                   isDark
                     ? 'bg-black/25 border-pink-200/12'
-                    : 'bg-rose-50/55 border-rose-100'
+                    : 'bg-[#FFF5F8] border-[#F6D5E0]'
                 }`}
               >
                 <div className="relative">
@@ -266,7 +345,7 @@ export function SettingsApp({
                     type="button"
                     disabled={busyAvatarId !== null}
                     onClick={() => triggerAvatarPicker(uid)}
-                    className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-rose-500 text-white shadow flex items-center justify-center border-2 border-white active:scale-90 transition-transform disabled:opacity-60"
+                    className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#F43F5E] text-white shadow flex items-center justify-center border-2 border-white active:scale-90 transition-transform disabled:opacity-60"
                     title={`更换 ${target.name} 的头像`}
                   >
                     {isBusy ? (
@@ -277,13 +356,28 @@ export function SettingsApp({
                   </button>
                 </div>
 
-                <div className="min-w-0">
-                  <div className="text-xs font-bold flex items-center justify-center gap-1.5">
+                <div className="min-w-0 max-w-full">
+                  <div className="text-xs font-bold flex items-center justify-center gap-1 max-w-full">
                     <span className="truncate">{target.name}</span>
                     {isSelf && (
-                      <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-rose-500/15 text-rose-500 font-semibold shrink-0">
-                        当前登录
-                      </span>
+                      <>
+                        <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-[#F43F5E]/15 text-[#E11D48] dark:text-pink-200 font-semibold shrink-0">
+                          我
+                        </span>
+                        <button
+                          type="button"
+                          onClick={focusNicknameEditor}
+                          title="修改我的昵称"
+                          aria-label="修改我的昵称"
+                          className={`p-1 rounded-full shrink-0 transition-colors ${
+                            isDark
+                              ? 'text-pink-200/75 hover:bg-white/10 hover:text-pink-100'
+                              : 'text-[#E11D48]/80 hover:bg-[#FFE4EC] hover:text-[#BE123C]'
+                          }`}
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -293,7 +387,7 @@ export function SettingsApp({
                     type="button"
                     disabled={busyAvatarId !== null}
                     onClick={() => triggerAvatarPicker(uid)}
-                    className="px-3 py-1 rounded-full bg-rose-500 text-white text-[11px] font-semibold active:scale-95 transition-transform disabled:opacity-60"
+                    className="px-3 py-1 rounded-full bg-[#F43F5E] hover:bg-[#E11D48] text-white text-[11px] font-semibold active:scale-95 transition-transform disabled:opacity-60"
                   >
                     {isBusy ? '上传中…' : '更换头像'}
                   </button>
@@ -305,7 +399,7 @@ export function SettingsApp({
                       className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] border transition-colors disabled:opacity-50 ${
                         isDark
                           ? 'border-pink-200/20 text-pink-200/80 hover:bg-white/10'
-                          : 'border-rose-200 bg-white text-slate-600 hover:bg-rose-50'
+                          : 'border-[#F2C7D6] bg-white text-[#5C414E] hover:bg-[#FFF5F8]'
                       }`}
                     >
                       <RotateCcw className="w-3 h-3" />
@@ -317,6 +411,113 @@ export function SettingsApp({
             );
           })}
         </div>
+
+        {/* 我的自定义昵称（仅当前登录身份可修改） */}
+        <form
+          onSubmit={(e) => void handleSaveNickname(e)}
+          className={`rounded-2xl border p-3.5 space-y-2.5 ${
+            isDark ? 'bg-black/25 border-pink-200/12' : 'bg-[#FFF5F8] border-[#F6D5E0]'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="sakura-my-nickname"
+              className="text-xs font-bold flex items-center gap-1.5 min-w-0"
+            >
+              <Pencil className="w-3.5 h-3.5 text-[#F43F5E] shrink-0" />
+              <span className="truncate">我的昵称</span>
+              <span
+                className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full shrink-0 border ${
+                  isDark
+                    ? 'bg-white/10 border-pink-200/20 text-pink-200/85'
+                    : 'bg-white text-[#7D5C6B] border-[#F6D5E0]'
+                }`}
+              >
+                {user.badge} 仅修改自己
+              </span>
+            </label>
+            <span
+              className={`text-[11px] tabular-nums shrink-0 ${
+                isNicknameOverLimit ? 'text-[#E11D48] font-semibold' : muted
+              }`}
+            >
+              {nicknameDraftLength}/{NICKNAME_MAX_LENGTH}
+            </span>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <input
+              ref={nicknameInputRef}
+              id="sakura-my-nickname"
+              type="text"
+              value={nicknameDraft}
+              maxLength={40}
+              disabled={busyNickname}
+              onChange={(e) => {
+                setNicknameDraft(e.target.value);
+                if (nicknameError) setNicknameError(null);
+              }}
+              placeholder={`输入你的专属昵称（默认：${defaultNickname}）`}
+              className={`flex-1 min-w-0 px-3 py-2 rounded-xl border text-xs font-medium outline-none transition-colors disabled:opacity-60 ${
+                isDark
+                  ? 'bg-[#22101B]/80 border-pink-200/20 text-[#FFF1F6] placeholder:text-pink-200/35 focus:border-[#FB7185]'
+                  : 'bg-white border-[#F2C7D6] text-[#3D2430] placeholder:text-[#9D7B8A] focus:border-[#F43F5E]'
+              }`}
+            />
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="submit"
+                disabled={busyNickname || (isNicknameUnchanged && !isNicknameOverLimit)}
+                className="flex-1 sm:flex-none px-3.5 py-2 rounded-full bg-[#F43F5E] hover:bg-[#E11D48] text-white text-xs font-semibold inline-flex items-center justify-center gap-1 active:scale-95 transition-all disabled:opacity-55 disabled:active:scale-100"
+              >
+                {savingNickname ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>保存中…</span>
+                  </>
+                ) : (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    <span>保存昵称</span>
+                  </>
+                )}
+              </button>
+
+              {hasCustomNickname && (
+                <button
+                  type="button"
+                  disabled={busyNickname}
+                  onClick={() => void handleResetNicknameClick()}
+                  title={`恢复为默认昵称「${defaultNickname}」`}
+                  className={`inline-flex items-center justify-center gap-1 px-3 py-2 rounded-full text-xs font-medium border transition-colors active:scale-95 disabled:opacity-50 ${
+                    isDark
+                      ? 'border-pink-200/20 text-pink-200/85 hover:bg-white/10'
+                      : 'border-[#F2C7D6] bg-white text-[#5C414E] hover:bg-[#FFF5F8]'
+                  }`}
+                >
+                  {resettingNickname ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <RotateCcw className="w-3 h-3" />
+                  )}
+                  <span>恢复默认</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {nicknameError ? (
+            <p role="alert" className="text-[11px] text-[#E11D48] font-medium">
+              {nicknameError}
+            </p>
+          ) : (
+            <p className={`text-[11px] leading-relaxed ${muted}`}>
+              支持 1–{NICKNAME_MAX_LENGTH} 个字，保存后双端界面与推送提醒同步生效
+              {hasCustomNickname ? `（默认昵称：${defaultNickname}）` : ''}
+            </p>
+          )}
+        </form>
       </div>
 
       {/* 外观与动态背景 */}
@@ -374,8 +575,8 @@ export function SettingsApp({
           }`}
         >
           <div className="flex justify-between gap-2">
-            <span className={muted}>当前登录身份</span>
-            <span className="font-semibold">
+            <span className={`${muted} shrink-0`}>当前登录身份</span>
+            <span className="font-semibold truncate text-right min-w-0">
               {user.badge} {user.name} ({user.email})
             </span>
           </div>
