@@ -106,11 +106,11 @@ export function JournalSkeleton({ isDark }: SkeletonProps) {
 export function GallerySkeleton({ isDark }: SkeletonProps) {
   const pulse = pulseBg(isDark);
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 animate-pulse">
+    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3 animate-pulse">
       {Array.from({ length: 6 }).map((_, idx) => (
         <div
           key={idx}
-          className={`aspect-[4/3] rounded-[20px] border ${
+          className={`aspect-square rounded-[20px] border ${
             isDark ? 'border-pink-200/10' : 'border-white'
           } ${pulse}`}
         />

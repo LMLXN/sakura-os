@@ -37,14 +37,7 @@ export interface HeaderSloganItem {
   author?: UserId;
 }
 
-export interface PolaroidPreviewItem {
-  id: string;
-  author: UserId;
-  title: string;
-  location: string;
-  takenDate: string;
-  thumbUrl: string;
-}
+export type PolaroidPreviewItem = GalleryItem;
 
 export interface WhisperItem {
   id: string;

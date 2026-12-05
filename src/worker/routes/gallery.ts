@@ -5,7 +5,7 @@ import { hasR2S3Credentials, signR2GetUrl, signR2PutUrl } from '../services/r2Si
 import { sendWechatPush } from '../services/wechatPush';
 import { getR2UsageSummary } from '../services/settingsStore';
 
-interface MediaRow {
+export interface MediaRow {
   id: string;
   author: UserId;
   media_type: 'photo' | 'video';
@@ -72,7 +72,7 @@ function buildDownloadFilename(row: Pick<MediaRow, 'title' | 'original_key' | 't
   return `${cleanTitle}.${ext}`;
 }
 
-async function formatGalleryRow(env: AppEnv['Bindings'], row: MediaRow, isDevMock: boolean) {
+export async function formatGalleryRow(env: AppEnv['Bindings'], row: MediaRow, isDevMock: boolean) {
   const downloadFilename = buildDownloadFilename(row);
   const [originalUrl, downloadUrl, thumbUrl] = await Promise.all([
     signR2GetUrl(env, row.original_key, { isDevMock }),

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Film,
   Heart,
@@ -263,6 +265,265 @@ function LightboxMediaStage({ item, alt }: { item: GalleryItem; alt: string }) {
   );
 }
 
+export interface GalleryLightboxProps {
+  item: GalleryItem;
+  items: GalleryItem[];
+  currentUser: UserId;
+  users: Record<UserId, UserProfile>;
+  updatingVisibilityId?: string | null;
+  deletingId?: string | null;
+  onSelect: (item: GalleryItem) => void;
+  onClose: () => void;
+  onToggleFavorite: (id: string) => void | Promise<void>;
+  onToggleVisibility: (item: GalleryItem) => void | Promise<void>;
+  onDelete: (id: string) => void | Promise<void>;
+}
+
+export function GalleryLightbox({
+  item,
+  items,
+  currentUser,
+  users,
+  updatingVisibilityId = null,
+  deletingId = null,
+  onSelect,
+  onClose,
+  onToggleFavorite,
+  onToggleVisibility,
+  onDelete
+}: GalleryLightboxProps) {
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const currentIndex = items.findIndex((it) => it.id === item.id);
+  const hasMultiple = items.length > 1 && currentIndex >= 0;
+  const hasPrev = hasMultiple && currentIndex > 0;
+  const hasNext = hasMultiple && currentIndex < items.length - 1;
+
+  const goPrev = useCallback(() => {
+    if (hasPrev) onSelect(items[currentIndex - 1]);
+  }, [hasPrev, items, currentIndex, onSelect]);
+
+  const goNext = useCallback(() => {
+    if (hasNext) onSelect(items[currentIndex + 1]);
+  }, [hasNext, items, currentIndex, onSelect]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      } else if (e.key === 'ArrowLeft' && hasPrev) {
+        e.preventDefault();
+        goPrev();
+      } else if (e.key === 'ArrowRight' && hasNext) {
+        e.preventDefault();
+        goNext();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [onClose, hasPrev, hasNext, goPrev, goNext]);
+
+  if (typeof document === 'undefined') return null;
+
+  const displayTitle = formatPhotoDisplayTitle(item.title, {
+    location: item.location,
+    takenDate: item.takenDate,
+    isVideo: item.mediaType === 'video'
+  }).text;
+
+  const uploaderName = users[item.author]?.name ?? item.author;
+  const locationText =
+    item.location && !(item.visibility === 'private' && item.location === '仅自己可见')
+      ? item.location
+      : '';
+
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="相册大图预览"
+      onClick={onClose}
+      className="fixed inset-0 z-[60] bg-[#120A10]/94 flex flex-col items-center justify-between gap-2.5 sm:gap-3 pt-[calc(0.875rem+var(--safe-top))] pb-[calc(0.875rem+var(--safe-bottom))] px-3.5 sm:p-6 animate-opacity-in"
+    >
+      {/* 顶部详细信息栏（标题、可见范围、序号、日期、上传者与来源） */}
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-3xl flex items-start justify-between gap-2.5 text-white shrink-0"
+      >
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <h3 className="text-sm sm:text-[15px] font-bold truncate max-w-full">{displayTitle}</h3>
+            <span className="px-2 py-0.5 rounded-full bg-white/15 border border-white/15 text-[10px] font-medium inline-flex items-center gap-1 shrink-0">
+              {item.visibility === 'private' ? (
+                <>
+                  <Lock className="w-2.5 h-2.5" />
+                  <span>仅自己可见</span>
+                </>
+              ) : (
+                <>
+                  <Users className="w-2.5 h-2.5" />
+                  <span>双方都可见</span>
+                </>
+              )}
+            </span>
+            {hasMultiple && (
+              <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] text-white/80 tabular-nums shrink-0">
+                {currentIndex + 1} / {items.length}
+              </span>
+            )}
+          </div>
+          <p className="text-[11px] text-white/75 mt-1 leading-snug break-words">
+            <span className="tabular-nums">{item.takenDate}</span>
+            <span> · 上传者：{uploaderName}</span>
+            {locationText ? <span> · {locationText}</span> : null}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="关闭窗口"
+          className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 transition-colors"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* 中央自适应媒体舞台（无多层 backdrop-filter / transform，兼容 Android WebView 竖横图渲染） */}
+      <div
+        onClick={(e) => e.stopPropagation()}
+        onTouchStart={(e) => {
+          if (item.mediaType !== 'photo' || !hasMultiple || e.touches.length !== 1) return;
+          touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        }}
+        onTouchEnd={(e) => {
+          const start = touchStartRef.current;
+          touchStartRef.current = null;
+          if (!start || e.changedTouches.length !== 1) return;
+          const dx = e.changedTouches[0].clientX - start.x;
+          const dy = e.changedTouches[0].clientY - start.y;
+          if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+            if (dx > 0) goPrev();
+            else goNext();
+          }
+        }}
+        className="w-full max-w-3xl flex-1 min-h-0 rounded-[22px] sm:rounded-[24px] overflow-hidden shadow-2xl border border-white/15 relative bg-black flex items-center justify-center"
+      >
+        <LightboxMediaStage item={item} alt={displayTitle} />
+
+        {hasMultiple && (
+          <div className="pointer-events-none absolute inset-y-0 inset-x-2.5 flex items-center justify-between z-20">
+            <button
+              type="button"
+              disabled={!hasPrev}
+              onClick={goPrev}
+              aria-label="上一张"
+              title="上一张"
+              className="pointer-events-auto w-9 h-9 rounded-full bg-[#1A0D16]/75 hover:bg-[#1A0D16]/90 border border-white/20 text-white flex items-center justify-center transition-opacity disabled:opacity-25 disabled:pointer-events-none"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              disabled={!hasNext}
+              onClick={goNext}
+              aria-label="下一张"
+              title="下一张"
+              className="pointer-events-auto w-9 h-9 rounded-full bg-[#1A0D16]/75 hover:bg-[#1A0D16]/90 border border-white/20 text-white flex items-center justify-center transition-opacity disabled:opacity-25 disabled:pointer-events-none"
+            >
+              <ChevronRight className="w-5 h-5" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* 底部元信息与操作栏 */}
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-3xl px-3.5 py-2.5 sm:px-4 sm:py-3 rounded-[20px] sm:rounded-[22px] bg-[#241620]/96 border border-white/15 text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 shrink-0"
+      >
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span className="px-2.5 py-0.5 rounded-full bg-white/15 border border-white/15 font-medium tabular-nums">
+            {item.mediaType === 'video'
+              ? item.durationSec
+                ? `视频 · ${formatDuration(item.durationSec)}`
+                : '原画视频'
+              : `照片 · ${formatFileKind(item.mimeType, 'photo')}`}
+          </span>
+          <span className="px-2.5 py-0.5 rounded-full bg-rose-500/28 border border-rose-300/30 tabular-nums">
+            {item.mediaType === 'video'
+              ? 'Range 分片流'
+              : item.thumbSizeBytes > 0
+                ? `预览 ${formatBytes(item.thumbSizeBytes)} WebP`
+                : '原图直出'}
+          </span>
+          <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-white/85 tabular-nums">
+            原件 {formatBytes(item.originalSizeBytes)} {formatFileKind(item.mimeType, item.mediaType)}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void onToggleFavorite(item.id)}
+              aria-label={item.favorite ? '移出精选集' : '加入精选集'}
+              title={item.favorite ? '移出精选集' : '加入精选集'}
+              className="p-2 rounded-full bg-white/15 hover:bg-white/25 transition-colors"
+            >
+              <Heart
+                className={`w-4 h-4 ${
+                  item.favorite ? 'fill-rose-400 text-rose-400' : 'text-white'
+                }`}
+              />
+            </button>
+            {item.author === currentUser && (
+              <button
+                type="button"
+                disabled={updatingVisibilityId === item.id}
+                onClick={() => void onToggleVisibility(item)}
+                className="px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-[11px] font-medium inline-flex items-center gap-1 transition-colors disabled:opacity-50"
+              >
+                {item.visibility === 'private' ? (
+                  <>
+                    <Users className="w-3.5 h-3.5" />
+                    <span>改为双方可见</span>
+                  </>
+                ) : (
+                  <>
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>改为仅自己可见</span>
+                  </>
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={deletingId === item.id}
+              onClick={() => void onDelete(item.id)}
+              aria-label="删除媒体"
+              title="删除媒体"
+              className="p-2 rounded-full bg-white/15 hover:bg-rose-500/80 transition-colors disabled:opacity-50"
+            >
+              <Trash2 className="w-4 h-4 text-white" />
+            </button>
+          </div>
+          <a
+            href={item.downloadUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            download
+            className="px-3.5 py-1.5 rounded-full bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>保存原件</span>
+          </a>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
 export function GalleryApp({
   currentUser,
   users,
@@ -326,18 +587,6 @@ export function GalleryApp({
   useEffect(() => {
     void fetchGallery(scope, tab, 0, false);
   }, [scope, tab, fetchGallery]);
-
-  useEffect(() => {
-    if (!selectedItem) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        setSelectedItem(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [selectedItem]);
 
   const handleToggleUploadPanel = () => {
     if (uploadBatch) return;
@@ -542,7 +791,7 @@ export function GalleryApp({
   const emptyMessage = (() => {
     if (scope === 'private') {
       if (tab === 'favorites') {
-        return '「仅自己可见」的精选集还是空的，点开照片右下角爱心即可收藏 ♥';
+        return '「仅自己可见」的精选集还是空的，点开照片后轻点爱心即可收藏 ♥';
       }
       if (tab === 'videos') {
         return '「仅自己可见」分区还没有短视频，只有你能看到这里的回忆 🔒';
@@ -550,7 +799,7 @@ export function GalleryApp({
       return '「仅自己可见」分区空空如也，上传只属于你自己的私密照片或短视频吧 🔒';
     }
     if (tab === 'favorites') {
-      return '还没有加入精选集的回忆，点开照片右下角爱心即可收藏 ♥';
+      return '还没有加入精选集的回忆，点开照片后轻点爱心即可收藏 ♥';
     }
     if (tab === 'videos') {
       return '还没有上传短视频，支持 R2 HTTP Range 分片流畅拖动播放 🎬';
@@ -864,7 +1113,7 @@ export function GalleryApp({
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5 pt-1.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3 pt-1">
             {items.map((item, idx) => {
               const caption = formatPhotoDisplayTitle(item.title, {
                 location: item.location,
@@ -872,67 +1121,40 @@ export function GalleryApp({
                 isVideo: item.mediaType === 'video'
               });
               return (
-                <div
+                <button
                   key={item.id}
+                  type="button"
                   onClick={() => setSelectedItem(item)}
-                  className={`group relative rounded-[22px] border p-1.5 pb-2.5 flex flex-col cursor-pointer transition-all hover:-translate-y-0.5 active:scale-95 ${
+                  aria-label={`查看${item.mediaType === 'video' ? '视频' : '照片'}：${caption.text}（${item.takenDate}）`}
+                  className={`group relative rounded-[20px] border p-1.5 block w-full text-left cursor-pointer transition-all hover:-translate-y-0.5 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
                     isDark ? 'journal-polaroid-dark' : 'journal-polaroid-light'
                   }`}
                 >
                   <span
                     className={`washi-tape ${
                       idx % 2 === 0 ? 'washi-sakura' : 'washi-peach'
-                    } !w-10 !h-2.5 !px-0 !-top-1.5`}
+                    } !w-9 !h-2 !px-0 !-top-1`}
                     aria-hidden="true"
                   />
-                  <div className="relative aspect-[4/3] w-full rounded-[16px] overflow-hidden bg-rose-50/60 dark:bg-black/25">
+                  <div className="relative aspect-square w-full rounded-[14px] overflow-hidden bg-rose-50/60 dark:bg-black/25">
                     {item.thumbUrl || item.mediaType === 'photo' ? (
                       <GalleryThumbImage item={item} alt={caption.text} eager={idx < 8} />
                     ) : (
-                      <div className="w-full h-full bg-gradient-to-br from-rose-400/80 via-pink-500/75 to-fuchsia-600/80 flex flex-col items-center justify-center text-white gap-1.5">
-                        <Film className="w-7 h-7 opacity-90" />
-                        <span className="text-[10px] opacity-85">短视频原件</span>
+                      <div className="w-full h-full bg-gradient-to-br from-rose-400/80 via-pink-500/75 to-fuchsia-600/80 flex items-center justify-center text-white">
+                        <Film className="w-7 h-7 opacity-90" aria-hidden="true" />
                       </div>
                     )}
 
-                    <div className="absolute top-2 inset-x-2 flex items-center justify-between gap-1">
-                      <div>
-                        {item.mediaType === 'video' && (
-                          <span className="px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-md text-white text-[10px] font-medium flex items-center gap-1 tabular-nums">
-                            <Play className="w-2.5 h-2.5 fill-white" />
-                            {formatDuration(item.durationSec)}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-1">
-                        {item.visibility === 'private' && (
-                          <span className="px-1.5 py-0.5 rounded-full bg-black/50 backdrop-blur-md text-white text-[9px] font-medium inline-flex items-center gap-0.5">
-                            <Lock className="w-2.5 h-2.5" />
-                            <span>仅自己</span>
-                          </span>
-                        )}
-                        {item.favorite && (
-                          <span className="w-6 h-6 rounded-full bg-white/85 flex items-center justify-center shadow-sm">
-                            <Heart className="w-3 h-3 fill-rose-500 text-rose-500" />
-                          </span>
-                        )}
-                      </div>
-                    </div>
+                    {item.mediaType === 'video' && (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute bottom-2 right-2 w-7 h-7 rounded-full bg-[#1A0D16]/72 border border-white/25 text-white flex items-center justify-center shadow-sm"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-white ml-0.5" />
+                      </span>
+                    )}
                   </div>
-
-                  {/* 拍立得底部留白手账题注区 */}
-                  <div className="px-1.5 pt-2 flex items-center justify-between gap-1.5">
-                    <div
-                      className={`font-journal-display text-xs truncate ${
-                        caption.isFallback ? `font-medium ${muted}` : 'font-bold'
-                      }`}
-                    >
-                      {caption.text}
-                    </div>
-                    <div className={`text-[10px] tabular-nums shrink-0 ${muted}`}>{item.takenDate}</div>
-                  </div>
-                </div>
+                </button>
               );
             })}
           </div>
@@ -957,159 +1179,21 @@ export function GalleryApp({
       )}
 
       {/* 全屏大图 Lightbox（Portal 至 body，避免多层 backdrop-filter 与 transform 在 Android WebView 引发合成器裁切） */}
-      {selectedItem &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="相册大图预览"
-            onClick={() => setSelectedItem(null)}
-            className="fixed inset-0 z-[60] bg-[#120A10]/94 flex flex-col items-center justify-between gap-3 pt-[calc(1rem+var(--safe-top))] pb-[calc(1rem+var(--safe-bottom))] px-4 sm:p-6 animate-opacity-in"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-3xl flex items-center justify-between text-white shrink-0"
-            >
-              <div className="min-w-0 pr-3">
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-bold truncate">
-                    {
-                      formatPhotoDisplayTitle(selectedItem.title, {
-                        location: selectedItem.location,
-                        takenDate: selectedItem.takenDate,
-                        isVideo: selectedItem.mediaType === 'video'
-                      }).text
-                    }
-                  </h3>
-                  <span className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-medium inline-flex items-center gap-1 shrink-0">
-                    {selectedItem.visibility === 'private' ? (
-                      <>
-                        <Lock className="w-2.5 h-2.5" />
-                        <span>仅自己可见</span>
-                      </>
-                    ) : (
-                      <>
-                        <Users className="w-2.5 h-2.5" />
-                        <span>双方都可见</span>
-                      </>
-                    )}
-                  </span>
-                </div>
-                <p className="text-[11px] text-white/70 truncate mt-0.5">
-                  {selectedItem.takenDate}
-                  {selectedItem.location ? ` · ${selectedItem.location}` : ''} · 上传者：
-                  {users[selectedItem.author].name}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedItem(null)}
-                aria-label="关闭窗口"
-                className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-3xl flex-1 min-h-0 rounded-[24px] overflow-hidden shadow-2xl border border-white/15 relative bg-black flex items-center justify-center"
-            >
-              <LightboxMediaStage
-                item={selectedItem}
-                alt={
-                  formatPhotoDisplayTitle(selectedItem.title, {
-                    location: selectedItem.location,
-                    takenDate: selectedItem.takenDate,
-                    isVideo: selectedItem.mediaType === 'video'
-                  }).text
-                }
-              />
-            </div>
-
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-3xl px-4 py-3 rounded-[22px] bg-[#241620]/94 border border-white/15 text-white flex flex-wrap items-center justify-between gap-3 shrink-0"
-            >
-              <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                <span className="px-2.5 py-1 rounded-full bg-white/15 border border-white/20 font-medium">
-                  {selectedItem.mediaType === 'video'
-                    ? '原画视频流'
-                    : selectedItem.thumbSizeBytes > 0
-                      ? 'WebP + 原图'
-                      : '无损原图'}
-                </span>
-                <span className="px-2.5 py-1 rounded-full bg-rose-500/30 border border-rose-300/30">
-                  {selectedItem.mediaType === 'video'
-                    ? '极速展示：Range 分片流'
-                    : selectedItem.thumbSizeBytes > 0
-                      ? `极速展示：${formatBytes(selectedItem.thumbSizeBytes)} WebP`
-                      : '原图直出'}
-                </span>
-                <span className="px-2.5 py-1 rounded-full bg-white/10">
-                  R2 无损原件：{formatBytes(selectedItem.originalSizeBytes)}{' '}
-                  {formatFileKind(selectedItem.mimeType, selectedItem.mediaType)}
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {selectedItem.author === currentUser && (
-                  <button
-                    type="button"
-                    disabled={updatingVisibilityId === selectedItem.id}
-                    onClick={() => void handleToggleVisibility(selectedItem)}
-                    className="px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-[11px] font-medium inline-flex items-center gap-1 active:scale-95 transition-all disabled:opacity-50"
-                  >
-                    {selectedItem.visibility === 'private' ? (
-                      <>
-                        <Users className="w-3.5 h-3.5" />
-                        <span>改为双方可见</span>
-                      </>
-                    ) : (
-                      <>
-                        <Lock className="w-3.5 h-3.5" />
-                        <span>改为仅自己可见</span>
-                      </>
-                    )}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => void toggleFavorite(selectedItem.id)}
-                  className="p-2 rounded-full bg-white/15 hover:bg-white/25 active:scale-90 transition-transform"
-                  title="加入精选集"
-                >
-                  <Heart
-                    className={`w-4 h-4 ${
-                      selectedItem.favorite ? 'fill-rose-400 text-rose-400' : 'text-white'
-                    }`}
-                  />
-                </button>
-                <button
-                  type="button"
-                  disabled={deletingId === selectedItem.id}
-                  onClick={() => void handleDelete(selectedItem.id)}
-                  className="p-2 rounded-full bg-white/15 hover:bg-rose-500/80 active:scale-90 transition-all disabled:opacity-50"
-                  title="删除媒体"
-                >
-                  <Trash2 className="w-4 h-4 text-white" />
-                </button>
-                <a
-                  href={selectedItem.downloadUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  download
-                  className="px-4 py-2 rounded-full bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold flex items-center gap-1.5 active:scale-95 transition-all"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  查看 / 下载无损原件
-                </a>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
+      {selectedItem && (
+        <GalleryLightbox
+          item={selectedItem}
+          items={items}
+          currentUser={currentUser}
+          users={users}
+          updatingVisibilityId={updatingVisibilityId}
+          deletingId={deletingId}
+          onSelect={setSelectedItem}
+          onClose={() => setSelectedItem(null)}
+          onToggleFavorite={toggleFavorite}
+          onToggleVisibility={handleToggleVisibility}
+          onDelete={handleDelete}
+        />
+      )}
     </div>
   );
 }

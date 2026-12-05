@@ -9,7 +9,7 @@ import {
   getR2UsageSummary,
   getUserAvatarsConfig
 } from '../services/settingsStore';
-import { signR2GetUrl } from '../services/r2Sign';
+import { formatGalleryRow, type MediaRow } from './gallery';
 
 interface MoodRow {
   user_id: UserId;
@@ -34,16 +34,6 @@ interface FoodRow {
   name: string;
   created_by: UserId;
   created_at: number;
-}
-
-interface PolaroidRow {
-  id: string;
-  author: UserId;
-  title: string;
-  location: string;
-  taken_date: string;
-  thumb_key: string | null;
-  original_key: string;
 }
 
 function safeParseStringArray(raw: string): UserId[] {
@@ -116,13 +106,15 @@ bootstrapRoutes.get('/', async (c) => {
       .first<{ total: number; done: number }>(),
     db
       .prepare(
-        `SELECT id, author, title, location, taken_date, thumb_key, original_key
+        `SELECT id, author, media_type, title, location, taken_date,
+                thumb_key, thumb_size_bytes, original_key, original_size_bytes,
+                mime_type, duration_sec, favorite, show_in_gallery, visibility, created_at
          FROM media
          WHERE show_in_gallery = 1 AND visibility = 'shared' AND media_type = 'photo'
          ORDER BY created_at DESC
          LIMIT 3`
       )
-      .all<PolaroidRow>()
+      .all<MediaRow>()
   ]);
 
   const now = Date.now();
@@ -173,14 +165,7 @@ bootstrapRoutes.get('/', async (c) => {
   );
 
   const recentPolaroids = await Promise.all(
-    (recentPolaroidsResult.results || []).map(async (row) => ({
-      id: row.id,
-      author: row.author,
-      title: row.title,
-      location: row.location,
-      takenDate: row.taken_date,
-      thumbUrl: await signR2GetUrl(c.env, row.thumb_key || row.original_key, { isDevMock })
-    }))
+    (recentPolaroidsResult.results || []).map((row) => formatGalleryRow(c.env, row, isDevMock))
   );
 
   return c.json({

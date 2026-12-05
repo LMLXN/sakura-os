@@ -29,7 +29,9 @@ import type {
   AppId,
   BootstrapPayload,
   FoodItem,
+  GalleryItem,
   HeaderSloganItem,
+  MediaVisibility,
   MoodPresetItem,
   PushConfig,
   R2UsageSummary,
@@ -43,7 +45,7 @@ import { WhisperWidget } from './components/widgets/WhisperWidget';
 import { FoodWheelWidget } from './components/widgets/FoodWheelWidget';
 import { R2StorageWidget } from './components/widgets/R2StorageWidget';
 import { JournalApp } from './components/apps/JournalApp';
-import { GalleryApp } from './components/apps/GalleryApp';
+import { GalleryApp, GalleryLightbox } from './components/apps/GalleryApp';
 import { TimelineApp } from './components/apps/TimelineApp';
 import { BucketApp } from './components/apps/BucketApp';
 import { SettingsApp } from './components/apps/SettingsApp';
@@ -164,6 +166,9 @@ export default function App() {
     loadCachedAvatars
   );
   const [activeApp, setActiveApp] = useState<AppId | null>(null);
+  const [selectedPolaroid, setSelectedPolaroid] = useState<GalleryItem | null>(null);
+  const [deletingPolaroidId, setDeletingPolaroidId] = useState<string | null>(null);
+  const [updatingPolaroidVisibilityId, setUpdatingPolaroidVisibilityId] = useState<string | null>(null);
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 768 : false
   );
@@ -210,6 +215,7 @@ export default function App() {
     registerAuthRequiredHandler((msg) => {
       setData(null);
       setActiveApp(null);
+      setSelectedPolaroid(null);
       setNeedsAuth(true);
       setBootError(null);
       if (msg) showToast(msg);
@@ -685,6 +691,7 @@ export default function App() {
       // 忽略网络异常，强制切回登录页
     }
     setActiveApp(null);
+    setSelectedPolaroid(null);
     setData(null);
     setBootError(null);
     setNeedsAuth(true);
@@ -843,20 +850,99 @@ export default function App() {
     };
   }, [activeApp, closeAppModal]);
 
+  const handleTogglePolaroidFavorite = useCallback(
+    async (id: string) => {
+      try {
+        const res = await apiFetch<{ id: string; favorite: boolean }>(
+          `/api/gallery/${id}/favorite`,
+          { method: 'PATCH' }
+        );
+        setData((prev) =>
+          prev
+            ? {
+                ...prev,
+                recentPolaroids: prev.recentPolaroids.map((item) =>
+                  item.id === id ? { ...item, favorite: res.favorite } : item
+                )
+              }
+            : prev
+        );
+        setSelectedPolaroid((prev) =>
+          prev && prev.id === id ? { ...prev, favorite: res.favorite } : prev
+        );
+        showToast(res.favorite ? '已加入精选集 ♥' : '已移出精选集');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '更新精选状态失败');
+      }
+    },
+    [showToast]
+  );
+
+  const handleTogglePolaroidVisibility = useCallback(
+    async (item: GalleryItem) => {
+      if (updatingPolaroidVisibilityId) return;
+      const nextVisibility: MediaVisibility = item.visibility === 'private' ? 'shared' : 'private';
+      setUpdatingPolaroidVisibilityId(item.id);
+      try {
+        const res = await apiFetch<{ id: string; visibility: MediaVisibility }>(
+          `/api/gallery/${item.id}/visibility`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({ visibility: nextVisibility })
+          }
+        );
+        setSelectedPolaroid((prev) =>
+          prev && prev.id === item.id ? { ...prev, visibility: res.visibility } : prev
+        );
+        showToast(
+          res.visibility === 'private'
+            ? '已移至「仅自己可见」分区'
+            : '已移至「双方都可见」分区'
+        );
+        void fetchBootstrap();
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '切换分区失败');
+      } finally {
+        setUpdatingPolaroidVisibilityId(null);
+      }
+    },
+    [updatingPolaroidVisibilityId, showToast, fetchBootstrap]
+  );
+
+  const handleDeletePolaroid = useCallback(
+    async (id: string) => {
+      if (deletingPolaroidId) return;
+      setDeletingPolaroidId(id);
+      try {
+        const res = await apiFetch<{ ok: boolean; id: string; r2Usage: R2UsageSummary }>(
+          `/api/gallery/${id}`,
+          { method: 'DELETE' }
+        );
+        setSelectedPolaroid((prev) => (prev?.id === id ? null : prev));
+        handleR2Update(res.r2Usage);
+        showToast('已从相册和 R2 存储中删除');
+        void fetchBootstrap();
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '删除失败');
+      } finally {
+        setDeletingPolaroidId(null);
+      }
+    },
+    [deletingPolaroidId, handleR2Update, showToast, fetchBootstrap]
+  );
+
   const renderPolaroidSection = () => {
     if (!data) return null;
     const slots = [0, 1, 2];
-    const rotCls = ['-rotate-1', 'rotate-1', '-rotate-0.5'];
     const tapeStyles = [
-      { cls: 'washi-sakura washi-dots', label: '♥ SWEET MOMENT ♥' },
-      { cls: 'washi-peach washi-gingham', label: '★ COZY BISTRO ★' },
-      { cls: 'washi-mint washi-dots', label: '✿ OUR MEMORY ✿' }
+      'washi-sakura washi-dots',
+      'washi-peach washi-gingham',
+      'washi-mint washi-dots'
     ];
-    const hashTags = ['#SweetMoment', '#WarmNote', '#SakuraDay'];
 
     return (
       <section
-        className={`w-full ${glassCard} backdrop-blur-xl border rounded-2xl p-5 md:p-6 flex flex-col gap-4 relative overflow-visible mt-6`}
+        className={`w-full ${glassCard} backdrop-blur-xl border rounded-2xl p-4 sm:p-5 md:p-6 flex flex-col gap-3.5 relative overflow-visible mt-6`}
       >
         <span className="washi-tape washi-sakura washi-dots !rotate-0">
           POLAROID MEMORY SCRAPBOOK
@@ -879,10 +965,9 @@ export default function App() {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 items-stretch pt-2">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 sm:gap-4 items-stretch pt-1">
           {slots.map((slotIdx) => {
             const photo = data.recentPolaroids?.[slotIdx];
-            const tape = tapeStyles[slotIdx];
             const caption = photo
               ? formatPhotoDisplayTitle(photo.title, {
                   location: photo.location,
@@ -894,28 +979,32 @@ export default function App() {
               <button
                 key={photo ? photo.id : `empty-${slotIdx}`}
                 type="button"
-                onClick={() => setActiveApp('gallery')}
-                className={`p-3 pb-4 rounded-xl border text-left ${rotCls[slotIdx]} hover:rotate-0 hover:scale-[1.02] active:scale-[0.98] transition-all flex flex-col relative group ${
+                onClick={() => (photo ? setSelectedPolaroid(photo) : setActiveApp('gallery'))}
+                aria-label={
+                  photo
+                    ? `查看照片：${caption?.text || '拍立得记忆'}（${photo.takenDate}）`
+                    : `上传第 ${slotIdx + 1} 张照片到相册`
+                }
+                className={`p-1.5 rounded-[20px] border block w-full text-left hover:-translate-y-0.5 active:scale-[0.98] transition-all relative group focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
                   isDark ? 'journal-polaroid-dark' : 'journal-polaroid-light border-[#EFE2D6]'
                 }`}
               >
-                <span className={`washi-tape ${tape.cls} !-top-3 !px-3`}>
-                  {photo ? `♥ ${photo.takenDate.slice(5).replace('-', '.')} ♥` : tape.label}
-                </span>
-
-                {slotIdx === 0 && <span className="paper-clip -top-3 left-3 -rotate-12" aria-hidden="true" />}
-                {slotIdx === 1 && <span className="paper-clip -top-3 right-3 rotate-12" aria-hidden="true" />}
+                <span
+                  className={`washi-tape ${tapeStyles[slotIdx]} !w-10 !h-2.5 !px-0 !-top-1.5`}
+                  aria-hidden="true"
+                />
 
                 <div
-                  className={`w-full h-40 sm:h-44 rounded-lg overflow-hidden mb-2.5 border relative ${
+                  className={`w-full aspect-[16/10] sm:aspect-[4/3] rounded-[14px] overflow-hidden border relative ${
                     isDark ? 'bg-[#22101B] border-pink-200/15' : 'bg-[#FAF2EB] border-[#F2E5D9]'
                   }`}
                 >
                   {photo ? (
                     <img
-                      src={photo.thumbUrl}
+                      src={photo.thumbUrl || photo.originalUrl}
                       alt={caption?.text || '拍立得回忆'}
                       loading="lazy"
+                      decoding="async"
                       onError={(e) => {
                         const fallback = `/api/gallery/${encodeURIComponent(photo.id)}/media?variant=thumb`;
                         if (!e.currentTarget.dataset.fallbackApplied) {
@@ -923,52 +1012,23 @@ export default function App() {
                           e.currentTarget.src = fallback;
                         }
                       }}
-                      className="w-full h-full object-cover object-[50%_22%] group-hover:scale-105 transition-transform duration-500"
+                      className="w-full h-full object-cover object-[50%_22%] group-hover:scale-[1.03] transition-transform duration-300"
                     />
                   ) : (
                     <div
-                      className={`w-full h-full flex flex-col items-center justify-center gap-2 ${
+                      className={`w-full h-full flex flex-col items-center justify-center gap-1.5 ${
                         isDark
                           ? 'bg-gradient-to-br from-rose-950/50 via-[#2E1826] to-pink-950/40 text-pink-200/75'
                           : 'bg-gradient-to-br from-[#FFF2F6] via-[#FFF9F2] to-[#FCE7F3] text-[#A64B62]'
                       }`}
                     >
-                      <Camera className="w-7 h-7 opacity-75" />
-                      <span className="font-journal-display text-xs font-bold">
-                        夹入第 {slotIdx + 1} 张拍立得回忆
+                      <Camera className="w-6 h-6 opacity-75" aria-hidden="true" />
+                      <span className="font-journal-display text-xs font-semibold">
+                        上传照片
                       </span>
                     </div>
                   )}
-                  <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-sm bg-black/40 backdrop-blur-xs text-white text-[9px] font-medium">
-                    {hashTags[slotIdx]}
-                  </span>
                 </div>
-
-                <div className="flex items-center justify-between gap-2 px-0.5">
-                  <span
-                    className={`font-journal-display text-sm font-bold truncate ${
-                      caption?.isFallback ? mutedText : strongText
-                    }`}
-                  >
-                    {photo ? caption?.text : '待贴入的拍立得角落'}
-                  </span>
-                  <span
-                    className={`text-[10px] px-1.5 py-0.5 rounded border shrink-0 tabular-nums ${
-                      isDark
-                        ? 'bg-white/10 border-pink-200/20 text-pink-200'
-                        : 'bg-[#FFF2F6] border-[#FBD2DE] text-[#9A7080]'
-                    }`}
-                  >
-                    {photo ? photo.takenDate : '待记录'}
-                  </span>
-                </div>
-                <p className={`text-xs px-0.5 mt-1 line-clamp-2 leading-relaxed ${mutedText}`}>
-                  {photo
-                    ? photo.location
-                      ? `${photo.location} · 由 ${data.users[photo.author].name} 收入剪贴手账`
-                      : `由 ${data.users[photo.author].name} 贴入双人拍立得剪贴手账`
-                    : '点击打开拍立得胶卷馆，上传合影自动装裱进手账贴画 ✨'}
-                </p>
               </button>
             );
           })}
@@ -1589,6 +1649,21 @@ export default function App() {
             </div>
           </nav>
         </main>
+      )}
+      {selectedPolaroid && data && (
+        <GalleryLightbox
+          item={selectedPolaroid}
+          items={data.recentPolaroids}
+          currentUser={data.user.id}
+          users={data.users}
+          updatingVisibilityId={updatingPolaroidVisibilityId}
+          deletingId={deletingPolaroidId}
+          onSelect={setSelectedPolaroid}
+          onClose={() => setSelectedPolaroid(null)}
+          onToggleFavorite={handleTogglePolaroidFavorite}
+          onToggleVisibility={handleTogglePolaroidVisibility}
+          onDelete={handleDeletePolaroid}
+        />
       )}
     </div>
   );
