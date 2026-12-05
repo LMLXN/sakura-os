@@ -82,6 +82,11 @@ export interface PushConfig {
   prefs: PushPrefs;
 }
 
+export interface MomentsReadWatermark {
+  lastSeenAt: number;
+  seenIdsAtTimestamp: string[];
+}
+
 export interface BootstrapPayload {
   user: UserProfile;
   partner: UserProfile;
@@ -99,6 +104,8 @@ export interface BootstrapPayload {
   r2Usage: R2UsageSummary;
   pushConfig: PushConfig;
   momentsCount: number;
+  momentsUnreadCount: number;
+  momentsReadWatermark: MomentsReadWatermark | null;
   galleryCount: number;
   timelineCount: number;
   bucketTotal: number;

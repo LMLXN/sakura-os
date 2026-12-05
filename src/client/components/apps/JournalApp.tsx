@@ -1,14 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Heart, Loader2, MapPin, Send, Trash2, Upload, X } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { formatRelativeTime } from '../../lib/calendar';
 import { uploadPhotoToR2 } from '../../lib/mediaUpload';
+import { computeReadWatermarkFromMoments } from '../../../shared/momentsUnread';
 import { ErrorRetryCard, JournalSkeleton } from '../Skeletons';
 import { UserAvatar } from '../UserAvatar';
 import type {
   MediaAttachment,
   MomentItem,
+  MomentsReadWatermark,
   R2UsageSummary,
   UserId,
   UserProfile
@@ -25,18 +27,25 @@ interface JournalAppProps {
   users: Record<UserId, UserProfile>;
   nowMs: number;
   isDark: boolean;
+  refreshSignal?: number;
   onR2Update: (usage: R2UsageSummary) => void;
   onMomentsCountChange: (count: number) => void;
+  onMomentsViewed: (payload: { totalCount: number; readCursor: MomentsReadWatermark }) => void;
   showToast: (msg: string) => void;
 }
+
+const JOURNAL_SILENT_POLL_MS = 30_000;
+const JOURNAL_FOREGROUND_THROTTLE_MS = 10_000;
 
 export function JournalApp({
   currentUser,
   users,
   nowMs,
   isDark,
+  refreshSignal = 0,
   onR2Update,
   onMomentsCountChange,
+  onMomentsViewed,
   showToast
 }: JournalAppProps) {
   const [moments, setMoments] = useState<MomentItem[]>([]);
@@ -52,30 +61,98 @@ export function JournalApp({
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [lightboxMedia, setLightboxMedia] = useState<MediaAttachment | null>(null);
   const [lightboxSrcIdx, setLightboxSrcIdx] = useState(0);
+  const totalCountRef = useRef(0);
+  const publishingRef = useRef(false);
+  const lastSilentRefreshRef = useRef(0);
+  const onMomentsViewedRef = useRef(onMomentsViewed);
+  const showToastRef = useRef(showToast);
+
+  useEffect(() => {
+    publishingRef.current = publishing;
+  }, [publishing]);
+
+  useEffect(() => {
+    onMomentsViewedRef.current = onMomentsViewed;
+  }, [onMomentsViewed]);
+
+  useEffect(() => {
+    showToastRef.current = showToast;
+  }, [showToast]);
 
   const cardStyle = isDark ? 'journal-card-dark' : 'journal-card-light';
   const muted = isDark ? 'text-pink-200/65' : 'text-[#7D5C6B]';
 
-  const loadMoments = async () => {
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const data = await apiFetch<{ items: MomentItem[] }>('/api/moments');
-      setMoments(data.items);
-      onMomentsCountChange(data.items.length);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : '加载碎碎念失败';
-      setLoadError(msg);
-      showToast(msg);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const loadMoments = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      const silent = Boolean(opts?.silent);
+      if (!silent) {
+        setLoading(true);
+        setLoadError(null);
+      }
+      try {
+        const data = await apiFetch<{
+          items: MomentItem[];
+          totalCount?: number;
+          readCursor?: MomentsReadWatermark;
+        }>('/api/moments');
+        setMoments(data.items);
+        const totalCount =
+          typeof data.totalCount === 'number' ? data.totalCount : data.items.length;
+        totalCountRef.current = totalCount;
+        const readCursor =
+          data.readCursor ?? computeReadWatermarkFromMoments(data.items, currentUser);
+        lastSilentRefreshRef.current = Date.now();
+        onMomentsViewedRef.current({ totalCount, readCursor });
+      } catch (err) {
+        if (!silent) {
+          const msg = err instanceof Error ? err.message : '加载碎碎念失败';
+          setLoadError(msg);
+          showToastRef.current(msg);
+        }
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [currentUser]
+  );
 
   useEffect(() => {
     void loadMoments();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [loadMoments]);
+
+  useEffect(() => {
+    if (refreshSignal > 0) {
+      void loadMoments({ silent: true });
+    }
+  }, [refreshSignal, loadMoments]);
+
+  // 停留在碎碎念页面时定时/切回前台静默拉取，对方发新动态后同步推进已读水位
+  useEffect(() => {
+    const triggerSilentRefresh = () => {
+      if (publishingRef.current || document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastSilentRefreshRef.current < JOURNAL_FOREGROUND_THROTTLE_MS) return;
+      lastSilentRefreshRef.current = now;
+      void loadMoments({ silent: true });
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        triggerSilentRefresh();
+      }
+    };
+
+    const timer = window.setInterval(triggerSilentRefresh, JOURNAL_SILENT_POLL_MS);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('focus', triggerSilentRefresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('focus', triggerSilentRefresh);
+    };
+  }, [loadMoments]);
 
   useEffect(() => {
     return () => {
@@ -152,11 +229,9 @@ export function JournalApp({
         })
       });
 
-      setMoments((prev) => {
-        const next = [created, ...prev];
-        onMomentsCountChange(next.length);
-        return next;
-      });
+      setMoments((prev) => [created, ...prev]);
+      totalCountRef.current += 1;
+      onMomentsCountChange(totalCountRef.current);
       if (latestR2Usage) {
         onR2Update(latestR2Usage);
       }
@@ -218,11 +293,9 @@ export function JournalApp({
   const handleDeleteMoment = async (id: string) => {
     try {
       await apiFetch(`/api/moments/${id}`, { method: 'DELETE' });
-      setMoments((prev) => {
-        const next = prev.filter((m) => m.id !== id);
-        onMomentsCountChange(next.length);
-        return next;
-      });
+      setMoments((prev) => prev.filter((m) => m.id !== id));
+      totalCountRef.current = Math.max(0, totalCountRef.current - 1);
+      onMomentsCountChange(totalCountRef.current);
       showToast('已删除这条碎碎念');
     } catch (err) {
       showToast(err instanceof Error ? err.message : '删除失败');

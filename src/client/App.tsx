@@ -14,6 +14,11 @@ import {
 } from 'lucide-react';
 import { formatPhotoDisplayTitle } from './lib/calendar';
 import {
+  formatUnreadBadge,
+  isWatermarkAtLeast,
+  mergeMomentsWatermark
+} from '../shared/momentsUnread';
+import {
   ApiError,
   apiFetch,
   logoutSession,
@@ -32,6 +37,7 @@ import type {
   GalleryItem,
   HeaderSloganItem,
   MediaVisibility,
+  MomentsReadWatermark,
   MoodPresetItem,
   PushConfig,
   R2UsageSummary,
@@ -61,6 +67,20 @@ const THEME_STORAGE_KEY = 'sakuraos_theme';
 const LIQUID_BG_STORAGE_KEY = 'sakuraos_liquid_bg';
 const SPLASH_SESSION_KEY = 'sakuraos_splash_shown';
 const AVATARS_CACHE_KEY = 'sakuraos_avatars_cache';
+const BACKGROUND_REFRESH_MS = 30_000;
+const FOREGROUND_REFRESH_THROTTLE_MS = 15_000;
+
+function getMomentsSeenCacheKey(userId: UserId): string {
+  return `sakuraos_moments_seen_${userId}`;
+}
+
+function saveCachedMomentsWatermark(userId: UserId, watermark: MomentsReadWatermark) {
+  try {
+    localStorage.setItem(getMomentsSeenCacheKey(userId), JSON.stringify(watermark));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function loadCachedAvatars(): { A: string | null; B: string | null } {
   try {
@@ -166,6 +186,7 @@ export default function App() {
     loadCachedAvatars
   );
   const [activeApp, setActiveApp] = useState<AppId | null>(null);
+  const [journalRefreshSignal, setJournalRefreshSignal] = useState<number>(0);
   const [selectedPolaroid, setSelectedPolaroid] = useState<GalleryItem | null>(null);
   const [deletingPolaroidId, setDeletingPolaroidId] = useState<string | null>(null);
   const [updatingPolaroidVisibilityId, setUpdatingPolaroidVisibilityId] = useState<string | null>(null);
@@ -176,6 +197,19 @@ export default function App() {
   const [actionToast, setActionToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const modalScrollRef = useRef<HTMLDivElement | null>(null);
+  const activeAppRef = useRef<AppId | null>(null);
+  const pendingMarkReadRef = useRef<Promise<void> | null>(null);
+  const syncedMomentsWatermarkRef = useRef<MomentsReadWatermark | null>(null);
+  const momentsUnreadRef = useRef<number>(0);
+  const lastBgBootstrapAtRef = useRef<number>(0);
+
+  useEffect(() => {
+    activeAppRef.current = activeApp;
+  }, [activeApp]);
+
+  useEffect(() => {
+    momentsUnreadRef.current = data?.momentsUnreadCount ?? 0;
+  }, [data?.momentsUnreadCount]);
 
   const showToast = useCallback((msg: string) => {
     setActionToast(msg);
@@ -213,6 +247,9 @@ export default function App() {
   // 注册 401 / 未验证身份回调：直接切换回邮箱/用户名识别界面
   useEffect(() => {
     registerAuthRequiredHandler((msg) => {
+      pendingMarkReadRef.current = null;
+      syncedMomentsWatermarkRef.current = null;
+      momentsUnreadRef.current = 0;
       setData(null);
       setActiveApp(null);
       setSelectedPolaroid(null);
@@ -236,13 +273,32 @@ export default function App() {
     };
   }, []);
 
-  const fetchBootstrap = useCallback(async () => {
-    setBootError(null);
+  const fetchBootstrap = useCallback(async (opts?: { silent?: boolean }) => {
+    const silent = Boolean(opts?.silent);
+    if (pendingMarkReadRef.current) {
+      await pendingMarkReadRef.current.catch(() => undefined);
+    }
+    if (!silent) {
+      setBootError(null);
+    }
     try {
       const payload = await apiFetch<BootstrapPayload>('/api/bootstrap', {
         skipAuthHandler: true
       });
-      setData(payload);
+      syncedMomentsWatermarkRef.current = payload.momentsReadWatermark;
+      if (payload.momentsReadWatermark) {
+        saveCachedMomentsWatermark(payload.user.id, payload.momentsReadWatermark);
+      }
+      const viewingJournal = activeAppRef.current === 'journal';
+      if (viewingJournal && payload.momentsUnreadCount > 0) {
+        setJournalRefreshSignal((n) => n + 1);
+      }
+      const nextPayload: BootstrapPayload = viewingJournal
+        ? { ...payload, momentsUnreadCount: 0 }
+        : payload;
+      momentsUnreadRef.current = nextPayload.momentsUnreadCount;
+      lastBgBootstrapAtRef.current = Date.now();
+      setData(nextPayload);
       const nextAvatars = {
         A: payload.users.A.avatarUrl ?? null,
         B: payload.users.B.avatarUrl ?? null
@@ -252,17 +308,51 @@ export default function App() {
       setNeedsAuth(false);
     } catch (err) {
       if (err instanceof ApiError && (err.status === 401 || err.code === 'AUTH_REQUIRED')) {
+        pendingMarkReadRef.current = null;
+        syncedMomentsWatermarkRef.current = null;
+        momentsUnreadRef.current = 0;
         setData(null);
         setNeedsAuth(true);
         return;
       }
-      setBootError(err instanceof Error ? err.message : '加载首屏数据失败');
+      if (!silent) {
+        setBootError(err instanceof Error ? err.message : '加载首屏数据失败');
+      }
     }
   }, []);
 
   useEffect(() => {
     void fetchBootstrap();
   }, [fetchBootstrap]);
+
+  // 停留在其他页面时，定时与切回前台静默刷新首屏数据，及时更新未读红点
+  const currentUserId = data?.user.id ?? null;
+  useEffect(() => {
+    if (!currentUserId) return;
+    const triggerSilentRefresh = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (activeAppRef.current === 'journal') return;
+      const now = Date.now();
+      if (now - lastBgBootstrapAtRef.current < FOREGROUND_REFRESH_THROTTLE_MS) return;
+      lastBgBootstrapAtRef.current = now;
+      void fetchBootstrap({ silent: true });
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        triggerSilentRefresh();
+      }
+    };
+
+    const timer = window.setInterval(triggerSilentRefresh, BACKGROUND_REFRESH_MS);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('focus', triggerSilentRefresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('focus', triggerSilentRefresh);
+    };
+  }, [currentUserId, fetchBootstrap]);
 
   // 原生 Android App 自动同步 FCM Token 与国内直连保活配置
   useEffect(() => {
@@ -273,11 +363,17 @@ export default function App() {
   // 点击原生通知跳转至对应模块并刷新数据
   useEffect(() => {
     return registerNativeNotificationTapHandler((eventType) => {
-      if (eventType === 'journal') setActiveApp('journal');
-      else if (eventType === 'gallery') setActiveApp('gallery');
-      else if (eventType === 'bucket') setActiveApp('bucket');
-      else setActiveApp(null);
-      void fetchBootstrap();
+      if (eventType === 'journal') {
+        setActiveApp('journal');
+        setJournalRefreshSignal((n) => n + 1);
+      } else if (eventType === 'gallery') {
+        setActiveApp('gallery');
+      } else if (eventType === 'bucket') {
+        setActiveApp('bucket');
+      } else {
+        setActiveApp(null);
+      }
+      void fetchBootstrap({ silent: true });
     });
   }, [fetchBootstrap]);
 
@@ -305,7 +401,7 @@ export default function App() {
         pillCls: isDark
           ? 'bg-rose-500/18 border-pink-300/25 text-pink-200'
           : 'bg-[#FFF0F4] border-[#F9BDCE] text-[#DE2B54]',
-        badge: data?.momentsCount || 0
+        badge: data?.momentsUnreadCount ?? 0
       },
       {
         id: 'gallery' as AppId,
@@ -364,7 +460,15 @@ export default function App() {
         badge: 0
       }
     ],
-    [data?.momentsCount, data?.galleryCount, data?.timelineCount, data?.bucketDone, data?.bucketTotal, isDark]
+    [
+      data?.momentsCount,
+      data?.momentsUnreadCount,
+      data?.galleryCount,
+      data?.timelineCount,
+      data?.bucketDone,
+      data?.bucketTotal,
+      isDark
+    ]
   );
 
   // ---------------- 桌面小组件 & 设置页真实 API 联调回调 ----------------
@@ -690,6 +794,9 @@ export default function App() {
     } catch {
       // 忽略网络异常，强制切回登录页
     }
+    pendingMarkReadRef.current = null;
+    syncedMomentsWatermarkRef.current = null;
+    momentsUnreadRef.current = 0;
     setActiveApp(null);
     setSelectedPolaroid(null);
     setData(null);
@@ -705,6 +812,65 @@ export default function App() {
   const handleMomentsCountChange = useCallback((count: number) => {
     setData((prev) => (prev ? { ...prev, momentsCount: count } : prev));
   }, []);
+
+  const handleMomentsViewed = useCallback(
+    ({ totalCount, readCursor }: { totalCount: number; readCursor: MomentsReadWatermark }) => {
+      const shouldPersist =
+        syncedMomentsWatermarkRef.current === null ||
+        !isWatermarkAtLeast(syncedMomentsWatermarkRef.current, readCursor) ||
+        momentsUnreadRef.current > 0;
+
+      momentsUnreadRef.current = 0;
+      setData((prev) => {
+        if (!prev) return prev;
+        const merged = mergeMomentsWatermark(prev.momentsReadWatermark, readCursor);
+        saveCachedMomentsWatermark(prev.user.id, merged);
+        return {
+          ...prev,
+          momentsCount: totalCount,
+          momentsUnreadCount: 0,
+          momentsReadWatermark: merged
+        };
+      });
+
+      if (!shouldPersist) return;
+
+      const req = apiFetch<{
+        ok: boolean;
+        watermark: MomentsReadWatermark;
+        unreadCount: number;
+      }>('/api/moments/read', {
+        method: 'POST',
+        body: JSON.stringify(readCursor),
+        keepalive: true
+      })
+        .then((res) => {
+          syncedMomentsWatermarkRef.current = res.watermark;
+          const nextUnread = activeAppRef.current === 'journal' ? 0 : res.unreadCount;
+          momentsUnreadRef.current = nextUnread;
+          setData((prev) => {
+            if (!prev) return prev;
+            saveCachedMomentsWatermark(prev.user.id, res.watermark);
+            return {
+              ...prev,
+              momentsReadWatermark: res.watermark,
+              momentsUnreadCount: nextUnread
+            };
+          });
+        })
+        .catch(() => {
+          // 忽略瞬时网络异常，下次刷新/重进会以服务端状态为准重新同步
+        })
+        .finally(() => {
+          if (pendingMarkReadRef.current === req) {
+            pendingMarkReadRef.current = null;
+          }
+        });
+
+      pendingMarkReadRef.current = req;
+    },
+    []
+  );
 
   const applyAvatarUpdate = useCallback(
     (targetId: UserId, avatarUrl: string | null) => {
@@ -1047,8 +1213,10 @@ export default function App() {
             users={data.users}
             nowMs={nowDate.getTime()}
             isDark={isDark}
+            refreshSignal={journalRefreshSignal}
             onR2Update={handleR2Update}
             onMomentsCountChange={handleMomentsCountChange}
+            onMomentsViewed={handleMomentsViewed}
             showToast={showToast}
           />
         );
@@ -1253,6 +1421,7 @@ export default function App() {
               {dockApps.map((app) => {
                 const Icon = app.icon;
                 const isActive = activeApp === app.id;
+                const badgeLabel = formatUnreadBadge(app.badge);
                 return (
                   <button
                     key={app.id}
@@ -1272,9 +1441,13 @@ export default function App() {
                       }`}
                     >
                       <Icon className="w-5 h-5" />
-                      {app.badge > 0 && (
-                        <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center border border-white">
-                          {app.badge}
+                      {badgeLabel && (
+                        <span
+                          data-testid={`nav-badge-${app.id}`}
+                          aria-label={`${app.badge} 条未读${app.label}`}
+                          className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold tabular-nums flex items-center justify-center border border-white"
+                        >
+                          {badgeLabel}
                         </span>
                       )}
                     </div>
@@ -1494,6 +1667,7 @@ export default function App() {
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5 pt-1">
               {dockApps.map((app) => {
                 const Icon = app.icon;
+                const badgeLabel = formatUnreadBadge(app.badge);
                 return (
                   <button
                     key={app.id}
@@ -1509,6 +1683,15 @@ export default function App() {
                       className={`w-11 h-11 rounded-2xl bg-gradient-to-br ${app.grad} border ${app.iconColor} flex items-center justify-center shadow-xs mt-1 mb-1.5 group-hover:scale-105 transition-transform relative`}
                     >
                       <Icon className="w-6 h-6" />
+                      {badgeLabel && (
+                        <span
+                          data-testid={`card-badge-${app.id}`}
+                          aria-label={`${app.badge} 条未读${app.label}`}
+                          className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold tabular-nums flex items-center justify-center border-[1.5px] border-white shadow-xs"
+                        >
+                          {badgeLabel}
+                        </span>
+                      )}
                     </div>
                     <div className={`font-journal-display text-sm font-bold ${strongText}`}>
                       {app.label}
@@ -1626,6 +1809,7 @@ export default function App() {
               {dockApps.map((app) => {
                 const Icon = app.icon;
                 const isActive = activeApp === app.id;
+                const badgeLabel = formatUnreadBadge(app.badge);
                 return (
                   <button
                     key={app.id}
@@ -1643,6 +1827,15 @@ export default function App() {
                   >
                     <Icon className="w-3.5 h-3.5 shrink-0" />
                     <span className="whitespace-nowrap">{app.label}</span>
+                    {badgeLabel && (
+                      <span
+                        data-testid={`dock-badge-${app.id}`}
+                        aria-label={`${app.badge} 条未读${app.label}`}
+                        className="absolute -top-1.5 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold tabular-nums flex items-center justify-center border border-white shadow-2xs"
+                      >
+                        {badgeLabel}
+                      </span>
+                    )}
                   </button>
                 );
               })}

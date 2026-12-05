@@ -4,6 +4,7 @@ import {
   buildAvatarUrl,
   getAnniversaryConfig,
   getHeaderSlogans,
+  getMomentsUnreadState,
   getMoodPresets,
   getPushConfig,
   getR2UsageSummary,
@@ -68,6 +69,7 @@ bootstrapRoutes.get('/', async (c) => {
     whispersCountRow,
     foodsResult,
     momentsCountRow,
+    momentsUnreadState,
     galleryCountRow,
     timelineCountRow,
     bucketStatsRow,
@@ -93,6 +95,7 @@ bootstrapRoutes.get('/', async (c) => {
       .prepare('SELECT id, name, created_by, created_at FROM foods ORDER BY created_at ASC')
       .all<FoodRow>(),
     db.prepare('SELECT COUNT(*) AS count FROM moments').first<{ count: number }>(),
+    getMomentsUnreadState(db, user.id),
     db
       .prepare(
         "SELECT COUNT(*) AS count FROM media WHERE show_in_gallery = 1 AND visibility = 'shared'"
@@ -185,6 +188,8 @@ bootstrapRoutes.get('/', async (c) => {
     r2Usage,
     pushConfig,
     momentsCount: Number(momentsCountRow?.count ?? 0),
+    momentsUnreadCount: momentsUnreadState.unreadCount,
+    momentsReadWatermark: momentsUnreadState.watermark,
     galleryCount: Number(galleryCountRow?.count ?? 0),
     timelineCount: Number(timelineCountRow?.count ?? 0),
     bucketTotal: Number(bucketStatsRow?.total ?? 0),

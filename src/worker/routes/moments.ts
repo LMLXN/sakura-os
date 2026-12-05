@@ -2,6 +2,10 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, UserId } from '../types';
 import { signR2GetUrl } from '../services/r2Sign';
+import {
+  advanceMomentsReadWatermark,
+  getLatestPartnerMomentWatermark
+} from '../services/settingsStore';
 import { sendWechatPush } from '../services/wechatPush';
 
 interface MomentRow {
@@ -56,26 +60,39 @@ const createCommentSchema = z.object({
   content: z.string().trim().min(1).max(1000)
 });
 
+const markMomentsReadSchema = z
+  .object({
+    lastSeenAt: z.number().int().min(0),
+    seenIdsAtTimestamp: z.array(z.string().trim().min(1).max(80)).max(50).default([])
+  })
+  .optional();
+
 export const momentsRoutes = new Hono<AppEnv>();
 
-// GET /api/moments - 获取碎碎念流（附带签名后的媒体链接与评论）
+// GET /api/moments - 获取碎碎念流（附带签名后的媒体链接、评论及当前对方动态已读游标）
 momentsRoutes.get('/', async (c) => {
+  const user = c.get('user');
   const isDevMock = c.get('isDevMock');
   const limitParam = Number(c.req.query('limit') || 30);
   const limit = Number.isFinite(limitParam) ? Math.min(100, Math.max(1, Math.floor(limitParam))) : 30;
 
-  const momentsRes = await c.env.DB.prepare(
-    `SELECT id, author, content, location, media_ids, likes, created_at
-     FROM moments
-     ORDER BY created_at DESC
-     LIMIT ?`
-  )
-    .bind(limit)
-    .all<MomentRow>();
+  const [momentsRes, countRow, readCursor] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT id, author, content, location, media_ids, likes, created_at
+       FROM moments
+       ORDER BY created_at DESC
+       LIMIT ?`
+    )
+      .bind(limit)
+      .all<MomentRow>(),
+    c.env.DB.prepare('SELECT COUNT(*) AS count FROM moments').first<{ count: number }>(),
+    getLatestPartnerMomentWatermark(c.env.DB, user.id)
+  ]);
 
   const rows = momentsRes.results || [];
+  const totalCount = Number(countRow?.count ?? rows.length);
   if (rows.length === 0) {
-    return c.json({ items: [] });
+    return c.json({ items: [], totalCount, readCursor });
   }
 
   const momentIds = rows.map((r) => r.id);
@@ -171,7 +188,24 @@ momentsRoutes.get('/', async (c) => {
     };
   });
 
-  return c.json({ items });
+  return c.json({ items, totalCount, readCursor });
+});
+
+// POST /api/moments/read - 推进并持久化当前用户的碎碎念已读水位
+momentsRoutes.post('/read', async (c) => {
+  const user = c.get('user');
+  const rawBody = await c.req.json().catch(() => undefined);
+  const parsed = markMomentsReadSchema.safeParse(rawBody ?? undefined);
+  if (!parsed.success) {
+    return c.json({ error: '已读水位参数格式不正确' }, 400);
+  }
+
+  const result = await advanceMomentsReadWatermark(c.env.DB, user.id, parsed.data);
+  return c.json({
+    ok: true,
+    watermark: result.watermark,
+    unreadCount: result.unreadCount
+  });
 });
 
 // POST /api/moments - 发布新碎碎念并异步推送

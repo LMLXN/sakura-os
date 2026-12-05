@@ -8,6 +8,12 @@ import type {
   UserAvatarsConfig,
   UserId
 } from '../types';
+import {
+  type MomentsReadWatermark,
+  clampWatermarkToServerLatest,
+  mergeMomentsWatermark,
+  normalizeMomentsWatermark
+} from '../../shared/momentsUnread';
 
 export const DEFAULT_ANNIVERSARY: AnniversaryConfig = {
   startDateTime: '2025-04-18T20:00:00',
@@ -409,4 +415,110 @@ export async function getR2UsageSummary(db: D1Database, limitGbStr?: string): Pr
     videoBytes: Number(row?.video_bytes ?? 0),
     limitGb
   };
+}
+
+export function getMomentsSeenKey(userId: UserId): string {
+  return `moments_seen_${userId}`;
+}
+
+export async function getMomentsReadWatermark(
+  db: D1Database,
+  userId: UserId
+): Promise<MomentsReadWatermark | null> {
+  const row = await db
+    .prepare('SELECT value FROM app_settings WHERE key = ?')
+    .bind(getMomentsSeenKey(userId))
+    .first<{ value: string }>();
+
+  if (!row?.value) return null;
+  try {
+    return normalizeMomentsWatermark(JSON.parse(row.value));
+  } catch {
+    return null;
+  }
+}
+
+export async function getLatestPartnerMomentWatermark(
+  db: D1Database,
+  currentUser: UserId
+): Promise<MomentsReadWatermark> {
+  const maxRow = await db
+    .prepare('SELECT MAX(created_at) AS max_created_at FROM moments WHERE author != ?')
+    .bind(currentUser)
+    .first<{ max_created_at: number | null }>();
+
+  const rawMax = maxRow?.max_created_at;
+  if (rawMax === null || rawMax === undefined || !Number.isFinite(Number(rawMax))) {
+    return { lastSeenAt: 0, seenIdsAtTimestamp: [] };
+  }
+
+  const maxCreatedAt = Math.max(0, Math.floor(Number(rawMax)));
+  const idRows = await db
+    .prepare(
+      'SELECT id FROM moments WHERE author != ? AND created_at = ? ORDER BY id ASC LIMIT 50'
+    )
+    .bind(currentUser, maxCreatedAt)
+    .all<{ id: string }>();
+
+  return normalizeMomentsWatermark({
+    lastSeenAt: maxCreatedAt,
+    seenIdsAtTimestamp: (idRows.results || []).map((r) => r.id)
+  });
+}
+
+export async function getUnreadMomentsCount(
+  db: D1Database,
+  currentUser: UserId,
+  watermark?: MomentsReadWatermark | null
+): Promise<number> {
+  const resolved =
+    watermark === undefined ? await getMomentsReadWatermark(db, currentUser) : watermark;
+  const w = normalizeMomentsWatermark(resolved);
+
+  if (w.seenIdsAtTimestamp.length === 0) {
+    const row = await db
+      .prepare('SELECT COUNT(*) AS count FROM moments WHERE author != ? AND created_at >= ?')
+      .bind(currentUser, w.lastSeenAt)
+      .first<{ count: number }>();
+    return Number(row?.count ?? 0);
+  }
+
+  const placeholders = w.seenIdsAtTimestamp.map(() => '?').join(',');
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS count
+       FROM moments
+       WHERE author != ?
+         AND (created_at > ? OR (created_at = ? AND id NOT IN (${placeholders})))`
+    )
+    .bind(currentUser, w.lastSeenAt, w.lastSeenAt, ...w.seenIdsAtTimestamp)
+    .first<{ count: number }>();
+
+  return Number(row?.count ?? 0);
+}
+
+export async function getMomentsUnreadState(
+  db: D1Database,
+  currentUser: UserId
+): Promise<{ watermark: MomentsReadWatermark | null; unreadCount: number }> {
+  const watermark = await getMomentsReadWatermark(db, currentUser);
+  const unreadCount = await getUnreadMomentsCount(db, currentUser, watermark);
+  return { watermark, unreadCount };
+}
+
+export async function advanceMomentsReadWatermark(
+  db: D1Database,
+  currentUser: UserId,
+  incoming?: MomentsReadWatermark | null
+): Promise<{ watermark: MomentsReadWatermark; unreadCount: number }> {
+  const [existing, serverLatest] = await Promise.all([
+    getMomentsReadWatermark(db, currentUser),
+    getLatestPartnerMomentWatermark(db, currentUser)
+  ]);
+
+  const clamped = clampWatermarkToServerLatest(incoming, serverLatest);
+  const next = mergeMomentsWatermark(existing, clamped);
+  await setSettingJson(db, getMomentsSeenKey(currentUser), next);
+  const unreadCount = await getUnreadMomentsCount(db, currentUser, next);
+  return { watermark: next, unreadCount };
 }
