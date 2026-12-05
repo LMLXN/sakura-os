@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import type { UserProfile } from '../types';
 
 interface UserAvatarProps {
@@ -7,7 +7,7 @@ interface UserAvatarProps {
   textClassName?: string;
 }
 
-export function UserAvatar({
+export const UserAvatar = memo(function UserAvatar({
   user,
   className = 'w-9 h-9',
   textClassName = 'text-sm text-white font-semibold'
@@ -28,6 +28,7 @@ export function UserAvatar({
         <img
           src={user.avatarUrl!}
           alt={user.name}
+          decoding="async"
           onError={() => setImgFailed(true)}
           className="w-full h-full object-cover"
         />
@@ -36,4 +37,4 @@ export function UserAvatar({
       )}
     </div>
   );
-}
+});

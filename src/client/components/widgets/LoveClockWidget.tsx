@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { Calendar, Clock, Edit3, Heart, X } from 'lucide-react';
 import { RollingTwoDigit } from '../RollingClock';
 import {
@@ -6,6 +6,7 @@ import {
   computeElapsedDuration,
   computeMilestoneProgress
 } from '../../lib/calendar';
+import { useSecondClock } from '../../lib/useClock';
 import type { AnniversaryConfig } from '../../types';
 
 export type LoveClockDisplayMode = 'days' | 'calendar';
@@ -24,9 +25,9 @@ function loadInitialClockMode(): LoveClockDisplayMode {
 
 interface LoveClockWidgetProps {
   anniversary: AnniversaryConfig;
-  nowDate: Date;
   isDark: boolean;
   isDesktopLayout: boolean;
+  paused?: boolean;
   onSave: (next: AnniversaryConfig) => Promise<void>;
 }
 
@@ -37,17 +38,18 @@ function parseDateOnly(value: string): Date | null {
   return new Date(y, m - 1, d);
 }
 
-export function LoveClockWidget({
+export const LoveClockWidget = memo(function LoveClockWidget({
   anniversary,
-  nowDate,
   isDark,
   isDesktopLayout,
+  paused = false,
   onSave
 }: LoveClockWidgetProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<AnniversaryConfig>(anniversary);
   const [saving, setSaving] = useState(false);
   const [displayMode, setDisplayMode] = useState<LoveClockDisplayMode>(loadInitialClockMode);
+  const nowDate = useSecondClock(!paused || editing);
 
   const glassCard = isDark ? 'journal-card-dark' : 'journal-card-light';
   const mutedText = isDark ? 'text-pink-200/65' : 'text-[#7D5C6B]';
@@ -129,7 +131,7 @@ export function LoveClockWidget({
     <>
       <div
         onClick={openEditor}
-        className={`${isDesktopLayout ? 'col-span-4' : 'col-span-1'} ${glassCard} backdrop-blur-xl border rounded-2xl p-4 flex flex-col justify-between cursor-pointer active:scale-[0.98] transition-all relative overflow-visible group`}
+        className={`${isDesktopLayout ? 'col-span-4' : 'col-span-1'} ${glassCard} md:backdrop-blur-sm border rounded-2xl p-4 flex flex-col justify-between cursor-pointer active:scale-[0.98] transition-transform relative overflow-visible group`}
       >
         <span className="washi-tape washi-sakura washi-dots !left-6 !translate-x-0 !-rotate-2">
           MEMORIAL CLOCK
@@ -348,14 +350,14 @@ export function LoveClockWidget({
       {editing && (
         <div
           onClick={() => setEditing(false)}
-          className="fixed inset-0 z-[60] bg-black/35 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
+          className="fixed inset-0 z-[60] bg-black/38 flex items-center justify-center p-4 animate-opacity-in"
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-label="自定义恋爱时钟与纪念日"
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-sm rounded-[28px] border p-5 shadow-2xl backdrop-blur-2xl ${glassCard}`}
+            className={`w-full max-w-sm rounded-[28px] border p-5 shadow-2xl ${glassCard}`}
           >
             <div className="flex items-center justify-between mb-3.5">
               <h3 className="font-journal-display text-sm font-bold flex items-center gap-1.5">
@@ -525,4 +527,4 @@ export function LoveClockWidget({
       )}
     </>
   );
-}
+});

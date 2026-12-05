@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   BatteryCharging,
   Bell,
@@ -57,7 +57,7 @@ const PREF_ROWS: Array<{ key: keyof PushPrefs; label: string; desc: string }> = 
   { key: 'bucket', label: '情侣清单打卡完成', desc: '勾选完成 100 件小事或探店时触发' }
 ];
 
-export function SettingsApp({
+export const SettingsApp = memo(function SettingsApp({
   user,
   users,
   siteUrl,
@@ -84,7 +84,31 @@ export function SettingsApp({
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const nicknameInputRef = useRef<HTMLInputElement | null>(null);
   const pendingTargetRef = useRef<UserId>('A');
-  const isNativeApp = isNativeAndroidApp();
+  const isNativeApp = useMemo(() => isNativeAndroidApp(), []);
+  const nativeAppVersion = useMemo(() => {
+    if (!isNativeApp) return '1.0';
+    try {
+      return getNativeBridge()?.getAppVersion() || '1.0';
+    } catch {
+      return '1.0';
+    }
+  }, [isNativeApp]);
+  const firebaseConfigured = useMemo(() => {
+    if (!isNativeApp) return false;
+    try {
+      return Boolean(getNativeBridge()?.isFirebaseConfigured());
+    } catch {
+      return false;
+    }
+  }, [isNativeApp]);
+  const [hasFcmToken, setHasFcmToken] = useState<boolean>(() => {
+    if (!isNativeApp) return false;
+    try {
+      return Boolean(getNativeBridge()?.getFcmToken());
+    } catch {
+      return false;
+    }
+  });
   const [keepAliveEnabled, setKeepAliveEnabled] = useState<boolean>(() => {
     try {
       return Boolean(getNativeBridge()?.isKeepAliveEnabled());
@@ -114,17 +138,20 @@ export function SettingsApp({
     void syncNativePushBridge().then((cfg) => {
       if (active && cfg) setNativeMeta(cfg);
     });
-    const timer = window.setInterval(() => {
+    const pollNativeStatus = () => {
+      if (document.visibilityState === 'hidden') return;
       const bridge = getNativeBridge();
       if (!bridge) return;
       try {
         setKeepAliveEnabled(bridge.isKeepAliveEnabled());
         setKeepAliveConnected(bridge.isKeepAliveConnected());
         setIgnoringBattery(bridge.isIgnoringBatteryOptimizations());
+        setHasFcmToken(Boolean(bridge.getFcmToken()));
       } catch {
         // ignore
       }
-    }, 2500);
+    };
+    const timer = window.setInterval(pollNativeStatus, 3500);
     return () => {
       active = false;
       window.clearInterval(timer);
@@ -603,7 +630,7 @@ export function SettingsApp({
             <span className={muted}>运行模式</span>
             <span className="font-medium text-emerald-500">
               {isNativeApp
-                ? `原生 App v${getNativeBridge()?.getAppVersion() || '1.0'}`
+                ? `原生 App v${nativeAppVersion}`
                 : isStandalone
                   ? '已安装 PWA'
                   : '浏览器模式'}
@@ -658,8 +685,8 @@ export function SettingsApp({
             <div className="flex justify-between gap-2">
               <span className={muted}>Firebase FCM 离线推送</span>
               <span className="font-semibold text-rose-500">
-                {getNativeBridge()?.isFirebaseConfigured()
-                  ? getNativeBridge()?.getFcmToken()
+                {firebaseConfigured
+                  ? hasFcmToken
                     ? `已登记 (${nativeMeta?.registeredDeviceCount ?? 1} 台设备)`
                     : '等待获取 Token（需谷歌服务+代理）'
                   : '待写入 Firebase 配置'}
@@ -915,4 +942,4 @@ export function SettingsApp({
       </div>
     </div>
   );
-}
+});

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   BookMarked,
@@ -50,18 +50,56 @@ import { MoodWidget } from './components/widgets/MoodWidget';
 import { WhisperWidget } from './components/widgets/WhisperWidget';
 import { FoodWheelWidget } from './components/widgets/FoodWheelWidget';
 import { R2StorageWidget } from './components/widgets/R2StorageWidget';
-import { JournalApp } from './components/apps/JournalApp';
 import { GalleryApp, GalleryLightbox } from './components/apps/GalleryApp';
-import { TimelineApp } from './components/apps/TimelineApp';
-import { BucketApp } from './components/apps/BucketApp';
-import { SettingsApp } from './components/apps/SettingsApp';
-import { DesktopSkeleton } from './components/Skeletons';
+import {
+  BucketSkeleton,
+  DesktopSkeleton,
+  JournalSkeleton,
+  TimelineSkeleton
+} from './components/Skeletons';
 import { IdentityGate } from './components/IdentityGate';
 import { SakuraSplash } from './components/SakuraSplash';
 import { LiquidSakuraBackground } from './components/LiquidSakuraBackground';
 import { CoupleSloganTicker } from './components/CoupleSloganTicker';
 import { UserAvatar } from './components/UserAvatar';
 import { resetUserAvatar, uploadUserAvatar } from './lib/mediaUpload';
+import { useMinuteClock } from './lib/useClock';
+
+const JournalApp = lazy(() =>
+  import('./components/apps/JournalApp').then((m) => ({ default: m.JournalApp }))
+);
+const TimelineApp = lazy(() =>
+  import('./components/apps/TimelineApp').then((m) => ({ default: m.TimelineApp }))
+);
+const BucketApp = lazy(() =>
+  import('./components/apps/BucketApp').then((m) => ({ default: m.BucketApp }))
+);
+const SettingsApp = lazy(() =>
+  import('./components/apps/SettingsApp').then((m) => ({ default: m.SettingsApp }))
+);
+
+const DesktopHeaderClock = memo(function DesktopHeaderClock({ isDark }: { isDark: boolean }) {
+  const nowMs = useMinuteClock(true);
+  const nowTime = useMemo(() => {
+    const d = new Date(nowMs);
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return `${hh}:${mm}`;
+  }, [nowMs]);
+
+  return (
+    <div
+      className={`hidden xl:flex items-center gap-1 px-2.5 py-1 rounded-xl border border-dashed tabular-nums font-bold ${
+        isDark
+          ? 'bg-[#22101B]/65 border-pink-200/18 text-pink-100'
+          : 'bg-[#FFF9F2] border-[#EDD5C5] text-[#3D2430]'
+      }`}
+    >
+      <Clock className="w-3.5 h-3.5 text-[#8C6070] dark:text-pink-200/70" />
+      <span>{nowTime}</span>
+    </div>
+  );
+});
 
 const THEME_STORAGE_KEY = 'sakuraos_theme';
 const LIQUID_BG_STORAGE_KEY = 'sakuraos_liquid_bg';
@@ -219,23 +257,37 @@ export default function App() {
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 768 : false
   );
-  const [nowDate, setNowDate] = useState<Date>(() => new Date());
   const [actionToast, setActionToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const modalScrollRef = useRef<HTMLDivElement | null>(null);
   const activeAppRef = useRef<AppId | null>(null);
+  const currentUserIdRef = useRef<UserId | null>(null);
   const pendingMarkReadRef = useRef<Promise<void> | null>(null);
   const syncedMomentsWatermarkRef = useRef<MomentsReadWatermark | null>(null);
   const momentsUnreadRef = useRef<number>(0);
   const lastBgBootstrapAtRef = useRef<number>(0);
+  const cachedAvatarsRef = useRef(cachedAvatars);
+  const cachedNicknamesRef = useRef(cachedNicknames);
 
   useEffect(() => {
     activeAppRef.current = activeApp;
   }, [activeApp]);
 
   useEffect(() => {
+    currentUserIdRef.current = data?.user.id ?? null;
+  }, [data?.user.id]);
+
+  useEffect(() => {
     momentsUnreadRef.current = data?.momentsUnreadCount ?? 0;
   }, [data?.momentsUnreadCount]);
+
+  useEffect(() => {
+    cachedAvatarsRef.current = cachedAvatars;
+  }, [cachedAvatars]);
+
+  useEffect(() => {
+    cachedNicknamesRef.current = cachedNicknames;
+  }, [cachedNicknames]);
 
   const showToast = useCallback((msg: string) => {
     setActionToast(msg);
@@ -285,16 +337,14 @@ export default function App() {
     });
   }, [showToast]);
 
-  // 响应式断点与每秒全局时钟
+  // 响应式断点监听（移除每秒根时钟，彻底消除整树 1Hz 重渲染）
   useEffect(() => {
     const onResize = () => setIsDesktop(window.innerWidth >= 768);
     onResize();
-    window.addEventListener('resize', onResize);
+    window.addEventListener('resize', onResize, { passive: true });
 
-    const timer = window.setInterval(() => setNowDate(new Date()), 1000);
     return () => {
       window.removeEventListener('resize', onResize);
-      window.clearInterval(timer);
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     };
   }, []);
@@ -311,10 +361,8 @@ export default function App() {
       const payload = await apiFetch<BootstrapPayload>('/api/bootstrap', {
         skipAuthHandler: true
       });
+      const prevSyncedWatermark = syncedMomentsWatermarkRef.current;
       syncedMomentsWatermarkRef.current = payload.momentsReadWatermark;
-      if (payload.momentsReadWatermark) {
-        saveCachedMomentsWatermark(payload.user.id, payload.momentsReadWatermark);
-      }
       const viewingJournal = activeAppRef.current === 'journal';
       if (viewingJournal && payload.momentsUnreadCount > 0) {
         setJournalRefreshSignal((n) => n + 1);
@@ -324,19 +372,40 @@ export default function App() {
         : payload;
       momentsUnreadRef.current = nextPayload.momentsUnreadCount;
       lastBgBootstrapAtRef.current = Date.now();
-      setData(nextPayload);
+
+      const serialized = JSON.stringify(nextPayload);
+      setData((prev) => (silent && prev && JSON.stringify(prev) === serialized ? prev : nextPayload));
+
+      if (
+        payload.momentsReadWatermark &&
+        JSON.stringify(prevSyncedWatermark) !== JSON.stringify(payload.momentsReadWatermark)
+      ) {
+        saveCachedMomentsWatermark(payload.user.id, payload.momentsReadWatermark);
+      }
       const nextAvatars = {
         A: payload.users.A.avatarUrl ?? null,
         B: payload.users.B.avatarUrl ?? null
       };
-      setCachedAvatars(nextAvatars);
-      saveCachedAvatars(nextAvatars);
+      if (
+        cachedAvatarsRef.current.A !== nextAvatars.A ||
+        cachedAvatarsRef.current.B !== nextAvatars.B
+      ) {
+        cachedAvatarsRef.current = nextAvatars;
+        setCachedAvatars(nextAvatars);
+        saveCachedAvatars(nextAvatars);
+      }
       const nextNicknames = {
         A: payload.users.A.name || null,
         B: payload.users.B.name || null
       };
-      setCachedNicknames(nextNicknames);
-      saveCachedNicknames(nextNicknames);
+      if (
+        cachedNicknamesRef.current.A !== nextNicknames.A ||
+        cachedNicknamesRef.current.B !== nextNicknames.B
+      ) {
+        cachedNicknamesRef.current = nextNicknames;
+        setCachedNicknames(nextNicknames);
+        saveCachedNicknames(nextNicknames);
+      }
       setNeedsAuth(false);
     } catch (err) {
       if (err instanceof ApiError && (err.status === 401 || err.code === 'AUTH_REQUIRED')) {
@@ -408,12 +477,6 @@ export default function App() {
       void fetchBootstrap({ silent: true });
     });
   }, [fetchBootstrap]);
-
-  const nowTime = useMemo(() => {
-    const hh = String(nowDate.getHours()).padStart(2, '0');
-    const mm = String(nowDate.getMinutes()).padStart(2, '0');
-    return `${hh}:${mm}`;
-  }, [nowDate]);
 
   const glassCard = isDark ? 'journal-card-dark' : 'journal-card-light';
   const mutedText = isDark ? 'text-pink-200/65' : 'text-[#7D5C6B]';
@@ -505,159 +568,183 @@ export default function App() {
 
   // ---------------- 桌面小组件 & 设置页真实 API 联调回调 ----------------
 
-  const handleSaveAnniversary = async (next: AnniversaryConfig) => {
-    try {
-      const saved = await apiFetch<AnniversaryConfig>('/api/settings/anniversary', {
-        method: 'PUT',
-        body: JSON.stringify(next)
-      });
-      setData((prev) => (prev ? { ...prev, anniversary: saved } : prev));
-      showToast('恋爱时钟设置已保存');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '保存失败');
-      throw err;
-    }
-  };
+  const handleSaveAnniversary = useCallback(
+    async (next: AnniversaryConfig) => {
+      try {
+        const saved = await apiFetch<AnniversaryConfig>('/api/settings/anniversary', {
+          method: 'PUT',
+          body: JSON.stringify(next)
+        });
+        setData((prev) => (prev ? { ...prev, anniversary: saved } : prev));
+        showToast('恋爱时钟设置已保存');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '保存失败');
+        throw err;
+      }
+    },
+    [showToast]
+  );
 
-  const handleAddHeaderSlogan = async (text: string) => {
-    try {
-      const res = await apiFetch<{ item: HeaderSloganItem; slogans: HeaderSloganItem[] }>(
-        '/api/settings/slogans',
-        {
-          method: 'POST',
-          body: JSON.stringify({ text })
-        }
-      );
-      setData((prev) => (prev ? { ...prev, headerSlogans: res.slogans } : prev));
-      showToast('已添加新句子到开头 ✨');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '添加句子失败');
-      throw err;
-    }
-  };
+  const handleAddHeaderSlogan = useCallback(
+    async (text: string) => {
+      try {
+        const res = await apiFetch<{ item: HeaderSloganItem; slogans: HeaderSloganItem[] }>(
+          '/api/settings/slogans',
+          {
+            method: 'POST',
+            body: JSON.stringify({ text })
+          }
+        );
+        setData((prev) => (prev ? { ...prev, headerSlogans: res.slogans } : prev));
+        showToast('已添加新句子到开头 ✨');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '添加句子失败');
+        throw err;
+      }
+    },
+    [showToast]
+  );
 
-  const handleSaveHeaderSlogans = async (slogans: HeaderSloganItem[]) => {
-    try {
-      const res = await apiFetch<{ slogans: HeaderSloganItem[] }>('/api/settings/slogans', {
-        method: 'PUT',
-        body: JSON.stringify({ slogans })
-      });
-      setData((prev) => (prev ? { ...prev, headerSlogans: res.slogans } : prev));
-      showToast('开头句子列表已更新 ✨');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '保存句子失败');
-      throw err;
-    }
-  };
+  const handleSaveHeaderSlogans = useCallback(
+    async (slogans: HeaderSloganItem[]) => {
+      try {
+        const res = await apiFetch<{ slogans: HeaderSloganItem[] }>('/api/settings/slogans', {
+          method: 'PUT',
+          body: JSON.stringify({ slogans })
+        });
+        setData((prev) => (prev ? { ...prev, headerSlogans: res.slogans } : prev));
+        showToast('开头句子列表已更新 ✨');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '保存句子失败');
+        throw err;
+      }
+    },
+    [showToast]
+  );
 
-  const handleUpdateMood = async (emoji: string, label: string) => {
-    try {
-      const updated = await apiFetch<{
-        userId: UserId;
-        emoji: string;
-        label: string;
-        updatedAt: number;
-      }>('/api/mood', {
-        method: 'PUT',
-        body: JSON.stringify({ emoji, label })
-      });
-      setData((prev) =>
-        prev
-          ? {
-              ...prev,
-              moods: {
-                ...prev.moods,
-                [updated.userId]: {
-                  emoji: updated.emoji,
-                  label: updated.label,
-                  updatedAt: updated.updatedAt
+  const handleUpdateMood = useCallback(
+    async (emoji: string, label: string) => {
+      try {
+        const updated = await apiFetch<{
+          userId: UserId;
+          emoji: string;
+          label: string;
+          updatedAt: number;
+        }>('/api/mood', {
+          method: 'PUT',
+          body: JSON.stringify({ emoji, label })
+        });
+        setData((prev) =>
+          prev
+            ? {
+                ...prev,
+                moods: {
+                  ...prev.moods,
+                  [updated.userId]: {
+                    emoji: updated.emoji,
+                    label: updated.label,
+                    updatedAt: updated.updatedAt
+                  }
                 }
               }
-            }
-          : prev
-      );
-      showToast(`已更新心情：${label} ${emoji}`);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '更新心情失败');
-    }
-  };
-
-  const handleSaveMoodPresets = async (presets: MoodPresetItem[]) => {
-    try {
-      const res = await apiFetch<{ presets: MoodPresetItem[] }>('/api/mood/presets', {
-        method: 'PUT',
-        body: JSON.stringify({ presets })
-      });
-      setData((prev) => (prev ? { ...prev, moodPresets: res.presets } : prev));
-      showToast('已更新心情候选列表 ✨');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '保存心情候选失败');
-      throw err;
-    }
-  };
-
-  const handleSendWhisper = async (content: string, sealed: boolean) => {
-    try {
-      const created = await apiFetch<WhisperItem>('/api/whispers', {
-        method: 'POST',
-        body: JSON.stringify({ content, sealed })
-      });
-      setData((prev) =>
-        prev
-          ? {
-              ...prev,
-              whispers: [created, ...prev.whispers],
-              whispersTotal: prev.whispersTotal + 1
-            }
-          : prev
-      );
-      showToast(sealed ? '已悄悄封存并置顶，等待 TA 拆封 💌' : '已置顶到「想对你说」');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '发送失败');
-      throw err;
-    }
-  };
-
-  const handleUnsealWhisper = async (id: string) => {
-    try {
-      const updated = await apiFetch<WhisperItem>(`/api/whispers/${id}/unseal`, {
-        method: 'POST'
-      });
-      setData((prev) =>
-        prev
-          ? {
-              ...prev,
-              whispers: prev.whispers.map((w) => (w.id === id ? updated : w))
-            }
-          : prev
-      );
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '拆封失败');
-    }
-  };
-
-  const handleToggleReceiveWhisper = async (whisper: WhisperItem) => {
-    try {
-      const updated = await apiFetch<WhisperItem>(`/api/whispers/${whisper.id}/receive`, {
-        method: 'POST'
-      });
-      setData((prev) =>
-        prev
-          ? {
-              ...prev,
-              whispers: prev.whispers.map((w) => (w.id === whisper.id ? updated : w))
-            }
-          : prev
-      );
-      if (data && updated.receivedBy.includes(data.user.id)) {
-        showToast('已点亮「收到啦 ♥」');
+            : prev
+        );
+        showToast(`已更新心情：${label} ${emoji}`);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '更新心情失败');
       }
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '操作失败');
-    }
-  };
+    },
+    [showToast]
+  );
 
-  const handleLoadAllWhispers = async () => {
+  const handleSaveMoodPresets = useCallback(
+    async (presets: MoodPresetItem[]) => {
+      try {
+        const res = await apiFetch<{ presets: MoodPresetItem[] }>('/api/mood/presets', {
+          method: 'PUT',
+          body: JSON.stringify({ presets })
+        });
+        setData((prev) => (prev ? { ...prev, moodPresets: res.presets } : prev));
+        showToast('已更新心情候选列表 ✨');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '保存心情候选失败');
+        throw err;
+      }
+    },
+    [showToast]
+  );
+
+  const handleSendWhisper = useCallback(
+    async (content: string, sealed: boolean) => {
+      try {
+        const created = await apiFetch<WhisperItem>('/api/whispers', {
+          method: 'POST',
+          body: JSON.stringify({ content, sealed })
+        });
+        setData((prev) =>
+          prev
+            ? {
+                ...prev,
+                whispers: [created, ...prev.whispers],
+                whispersTotal: prev.whispersTotal + 1
+              }
+            : prev
+        );
+        showToast(sealed ? '已悄悄封存并置顶，等待 TA 拆封 💌' : '已置顶到「想对你说」');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '发送失败');
+        throw err;
+      }
+    },
+    [showToast]
+  );
+
+  const handleUnsealWhisper = useCallback(
+    async (id: string) => {
+      try {
+        const updated = await apiFetch<WhisperItem>(`/api/whispers/${id}/unseal`, {
+          method: 'POST'
+        });
+        setData((prev) =>
+          prev
+            ? {
+                ...prev,
+                whispers: prev.whispers.map((w) => (w.id === id ? updated : w))
+              }
+            : prev
+        );
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '拆封失败');
+      }
+    },
+    [showToast]
+  );
+
+  const handleToggleReceiveWhisper = useCallback(
+    async (whisper: WhisperItem) => {
+      try {
+        const updated = await apiFetch<WhisperItem>(`/api/whispers/${whisper.id}/receive`, {
+          method: 'POST'
+        });
+        setData((prev) =>
+          prev
+            ? {
+                ...prev,
+                whispers: prev.whispers.map((w) => (w.id === whisper.id ? updated : w))
+              }
+            : prev
+        );
+        if (currentUserIdRef.current && updated.receivedBy.includes(currentUserIdRef.current)) {
+          showToast('已点亮「收到啦 ♥」');
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '操作失败');
+      }
+    },
+    [showToast]
+  );
+
+  const handleLoadAllWhispers = useCallback(async () => {
     try {
       const res = await apiFetch<{ items: WhisperItem[]; total: number }>('/api/whispers?limit=50');
       setData((prev) =>
@@ -666,110 +753,125 @@ export default function App() {
     } catch (err) {
       showToast(err instanceof Error ? err.message : '加载往期留言失败');
     }
-  };
+  }, [showToast]);
 
-  const handleUpdateWhisper = async (id: string, content: string) => {
-    try {
-      const updated = await apiFetch<WhisperItem>(`/api/whispers/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ content })
-      });
-      setData((prev) =>
-        prev
-          ? {
-              ...prev,
-              whispers: prev.whispers.map((w) => (w.id === id ? updated : w))
-            }
-          : prev
-      );
-      showToast('已修改未拆封的悄悄话');
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 409) {
-        showToast(err.message);
-        void fetchBootstrap();
-      } else {
-        showToast(err instanceof Error ? err.message : '修改失败');
-      }
-      throw err;
-    }
-  };
-
-  const handleRecallWhisper = async (id: string) => {
-    try {
-      await apiFetch<{ ok: boolean; id: string }>(`/api/whispers/${id}`, {
-        method: 'DELETE'
-      });
-      let shouldRefill = false;
-      setData((prev) => {
-        if (!prev) return prev;
-        const remaining = prev.whispers.filter((w) => w.id !== id);
-        const nextTotal = Math.max(0, prev.whispersTotal - 1);
-        if (remaining.length === 0 && nextTotal > 0) {
-          shouldRefill = true;
-        }
-        return {
-          ...prev,
-          whispers: remaining,
-          whispersTotal: nextTotal
-        };
-      });
-      if (shouldRefill) {
-        const res = await apiFetch<{ items: WhisperItem[]; total: number }>('/api/whispers?limit=50');
+  const handleUpdateWhisper = useCallback(
+    async (id: string, content: string) => {
+      try {
+        const updated = await apiFetch<WhisperItem>(`/api/whispers/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ content })
+        });
         setData((prev) =>
-          prev ? { ...prev, whispers: res.items, whispersTotal: res.total } : prev
+          prev
+            ? {
+                ...prev,
+                whispers: prev.whispers.map((w) => (w.id === id ? updated : w))
+              }
+            : prev
         );
+        showToast('已修改未拆封的悄悄话');
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409) {
+          showToast(err.message);
+          void fetchBootstrap({ silent: true });
+        } else {
+          showToast(err instanceof Error ? err.message : '修改失败');
+        }
+        throw err;
       }
-      showToast('已撤回该条未拆封消息');
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 409) {
-        showToast(err.message);
-        void fetchBootstrap();
-      } else {
-        showToast(err instanceof Error ? err.message : '撤回失败');
+    },
+    [showToast, fetchBootstrap]
+  );
+
+  const handleRecallWhisper = useCallback(
+    async (id: string) => {
+      try {
+        await apiFetch<{ ok: boolean; id: string }>(`/api/whispers/${id}`, {
+          method: 'DELETE'
+        });
+        let shouldRefill = false;
+        setData((prev) => {
+          if (!prev) return prev;
+          const remaining = prev.whispers.filter((w) => w.id !== id);
+          const nextTotal = Math.max(0, prev.whispersTotal - 1);
+          if (remaining.length === 0 && nextTotal > 0) {
+            shouldRefill = true;
+          }
+          return {
+            ...prev,
+            whispers: remaining,
+            whispersTotal: nextTotal
+          };
+        });
+        if (shouldRefill) {
+          const res = await apiFetch<{ items: WhisperItem[]; total: number }>('/api/whispers?limit=50');
+          setData((prev) =>
+            prev ? { ...prev, whispers: res.items, whispersTotal: res.total } : prev
+          );
+        }
+        showToast('已撤回该条未拆封消息');
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409) {
+          showToast(err.message);
+          void fetchBootstrap({ silent: true });
+        } else {
+          showToast(err instanceof Error ? err.message : '撤回失败');
+        }
+        throw err;
       }
-      throw err;
-    }
-  };
+    },
+    [showToast, fetchBootstrap]
+  );
 
-  const handleAddFood = async (name: string) => {
-    try {
-      const created = await apiFetch<FoodItem>('/api/foods', {
-        method: 'POST',
-        body: JSON.stringify({ name })
-      });
-      setData((prev) => (prev ? { ...prev, foods: [...prev.foods, created] } : prev));
-      showToast(`已加入候选菜单：${name}`);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '添加菜单失败');
-      throw err;
-    }
-  };
+  const handleAddFood = useCallback(
+    async (name: string) => {
+      try {
+        const created = await apiFetch<FoodItem>('/api/foods', {
+          method: 'POST',
+          body: JSON.stringify({ name })
+        });
+        setData((prev) => (prev ? { ...prev, foods: [...prev.foods, created] } : prev));
+        showToast(`已加入候选菜单：${name}`);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '添加菜单失败');
+        throw err;
+      }
+    },
+    [showToast]
+  );
 
-  const handleRemoveFood = async (id: string) => {
-    try {
-      await apiFetch(`/api/foods/${id}`, { method: 'DELETE' });
-      setData((prev) =>
-        prev ? { ...prev, foods: prev.foods.filter((f) => f.id !== id) } : prev
-      );
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '删除失败');
-    }
-  };
+  const handleRemoveFood = useCallback(
+    async (id: string) => {
+      try {
+        await apiFetch(`/api/foods/${id}`, { method: 'DELETE' });
+        setData((prev) =>
+          prev ? { ...prev, foods: prev.foods.filter((f) => f.id !== id) } : prev
+        );
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '删除失败');
+      }
+    },
+    [showToast]
+  );
 
-  const handleSavePushConfig = async (next: PushConfig) => {
-    try {
-      const saved = await apiFetch<PushConfig>('/api/settings/push', {
-        method: 'PUT',
-        body: JSON.stringify(next)
-      });
-      setData((prev) => (prev ? { ...prev, pushConfig: saved } : prev));
-      showToast('推送设置已保存');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '保存推送设置失败');
-    }
-  };
+  const handleSavePushConfig = useCallback(
+    async (next: PushConfig) => {
+      try {
+        const saved = await apiFetch<PushConfig>('/api/settings/push', {
+          method: 'PUT',
+          body: JSON.stringify(next)
+        });
+        setData((prev) => (prev ? { ...prev, pushConfig: saved } : prev));
+        showToast('推送设置已保存');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '保存推送设置失败');
+      }
+    },
+    [showToast]
+  );
 
-  const handleTestPush = async () => {
+  const handleTestPush = useCallback(async () => {
     try {
       const res = await apiFetch<{
         ok: boolean;
@@ -811,16 +913,19 @@ export default function App() {
     } catch (err) {
       showToast(err instanceof Error ? err.message : '测试推送失败');
     }
-  };
+  }, [showToast]);
 
-  const handleLoginSuccess = async (loggedInUser: UserProfile) => {
-    setNeedsAuth(false);
-    setBootError(null);
-    await fetchBootstrap();
-    showToast(`欢迎回来，${loggedInUser.name} ${loggedInUser.badge}`);
-  };
+  const handleLoginSuccess = useCallback(
+    async (loggedInUser: UserProfile) => {
+      setNeedsAuth(false);
+      setBootError(null);
+      await fetchBootstrap();
+      showToast(`欢迎回来，${loggedInUser.name} ${loggedInUser.badge}`);
+    },
+    [fetchBootstrap, showToast]
+  );
 
-  const handleLogout = async () => {
+  const handleLogout = useCallback(async () => {
     try {
       await logoutSession();
     } catch {
@@ -835,7 +940,12 @@ export default function App() {
     setBootError(null);
     setNeedsAuth(true);
     showToast('已退出当前身份');
-  };
+  }, [showToast]);
+
+  const handleOpenGallery = useCallback(() => setActiveApp('gallery'), []);
+  const handleToggleLiquidBg = useCallback(() => setLiquidBgEnabled((v) => !v), []);
+  const handleClosePolaroid = useCallback(() => setSelectedPolaroid(null), []);
+  const handleSplashDone = useCallback(() => setShowSplash(false), []);
 
   const handleR2Update = useCallback((usage: R2UsageSummary) => {
     setData((prev) => (prev ? { ...prev, r2Usage: usage } : prev));
@@ -1030,15 +1140,17 @@ export default function App() {
     }
   }, [applyNicknameUpdate, showToast]);
 
+  const modalOrLightboxOpen = Boolean(activeApp || selectedPolaroid);
+
   const renderWidgets = (desktopLayout: boolean) => {
     if (!data) return null;
     return (
       <div className={desktopLayout ? 'grid grid-cols-12 gap-4 pt-1' : 'grid grid-cols-2 gap-4 pt-2'}>
         <LoveClockWidget
           anniversary={data.anniversary}
-          nowDate={nowDate}
           isDark={isDark}
           isDesktopLayout={desktopLayout}
+          paused={modalOrLightboxOpen}
           onSave={handleSaveAnniversary}
         />
         <MoodWidget
@@ -1046,9 +1158,9 @@ export default function App() {
           users={data.users}
           moods={data.moods}
           moodPresets={data.moodPresets}
-          nowMs={nowDate.getTime()}
           isDark={isDark}
           isDesktopLayout={desktopLayout}
+          paused={modalOrLightboxOpen}
           onUpdateMood={handleUpdateMood}
           onSaveMoodPresets={handleSaveMoodPresets}
           onHint={showToast}
@@ -1058,9 +1170,9 @@ export default function App() {
           users={data.users}
           whispers={data.whispers}
           whispersTotal={data.whispersTotal}
-          nowMs={nowDate.getTime()}
           isDark={isDark}
           isDesktopLayout={desktopLayout}
+          paused={modalOrLightboxOpen}
           onSendWhisper={handleSendWhisper}
           onUnsealWhisper={handleUnsealWhisper}
           onToggleReceive={handleToggleReceiveWhisper}
@@ -1079,7 +1191,7 @@ export default function App() {
           r2Usage={data.r2Usage}
           isDark={isDark}
           isDesktopLayout={desktopLayout}
-          onOpenGallery={() => setActiveApp('gallery')}
+          onOpenGallery={handleOpenGallery}
         />
       </div>
     );
@@ -1087,7 +1199,7 @@ export default function App() {
 
   const closeAppModal = useCallback(() => {
     setActiveApp(null);
-    void fetchBootstrap();
+    void fetchBootstrap({ silent: true });
   }, [fetchBootstrap]);
 
   const handleDockAppClick = useCallback(
@@ -1214,7 +1326,7 @@ export default function App() {
 
     return (
       <section
-        className={`w-full ${glassCard} backdrop-blur-xl border rounded-2xl p-4 sm:p-5 md:p-6 flex flex-col gap-3.5 relative overflow-visible mt-6`}
+        className={`w-full ${glassCard} md:backdrop-blur-sm border rounded-2xl p-4 sm:p-5 md:p-6 flex flex-col gap-3.5 relative overflow-visible mt-6`}
       >
         <span className="washi-tape washi-sakura washi-dots !rotate-0">
           POLAROID MEMORY SCRAPBOOK
@@ -1257,7 +1369,7 @@ export default function App() {
                     ? `查看照片：${caption?.text || '拍立得记忆'}（${photo.takenDate}）`
                     : `上传第 ${slotIdx + 1} 张照片到相册`
                 }
-                className={`p-1.5 rounded-[20px] border block w-full text-left hover:-translate-y-0.5 active:scale-[0.98] transition-all relative group focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
+                className={`p-1.5 rounded-[20px] border block w-full text-left hover:-translate-y-0.5 active:scale-[0.98] transition-transform relative group focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
                   isDark ? 'journal-polaroid-dark' : 'journal-polaroid-light border-[#EFE2D6]'
                 }`}
               >
@@ -1314,37 +1426,40 @@ export default function App() {
     switch (activeApp) {
       case 'journal':
         return (
-          <JournalApp
-            currentUser={data.user.id}
-            users={data.users}
-            nowMs={nowDate.getTime()}
-            isDark={isDark}
-            refreshSignal={journalRefreshSignal}
-            onR2Update={handleR2Update}
-            onMomentsCountChange={handleMomentsCountChange}
-            onMomentsViewed={handleMomentsViewed}
-            showToast={showToast}
-          />
+          <Suspense fallback={<JournalSkeleton isDark={isDark} />}>
+            <JournalApp
+              currentUser={data.user.id}
+              users={data.users}
+              isDark={isDark}
+              refreshSignal={journalRefreshSignal}
+              onR2Update={handleR2Update}
+              onMomentsCountChange={handleMomentsCountChange}
+              onMomentsViewed={handleMomentsViewed}
+              showToast={showToast}
+            />
+          </Suspense>
         );
       case 'settings':
         return (
-          <SettingsApp
-            user={data.user}
-            users={data.users}
-            siteUrl={data.siteUrl}
-            r2BucketName={data.r2BucketName}
-            pushConfig={data.pushConfig}
-            isDark={isDark}
-            liquidBgEnabled={liquidBgEnabled}
-            onToggleLiquidBg={() => setLiquidBgEnabled((v) => !v)}
-            onSavePushConfig={handleSavePushConfig}
-            onTestPush={handleTestPush}
-            onLogout={handleLogout}
-            onUploadAvatar={handleUploadAvatar}
-            onResetAvatar={handleResetAvatar}
-            onUpdateNickname={handleUpdateNickname}
-            onResetNickname={handleResetNickname}
-          />
+          <Suspense fallback={<BucketSkeleton isDark={isDark} />}>
+            <SettingsApp
+              user={data.user}
+              users={data.users}
+              siteUrl={data.siteUrl}
+              r2BucketName={data.r2BucketName}
+              pushConfig={data.pushConfig}
+              isDark={isDark}
+              liquidBgEnabled={liquidBgEnabled}
+              onToggleLiquidBg={handleToggleLiquidBg}
+              onSavePushConfig={handleSavePushConfig}
+              onTestPush={handleTestPush}
+              onLogout={handleLogout}
+              onUploadAvatar={handleUploadAvatar}
+              onResetAvatar={handleResetAvatar}
+              onUpdateNickname={handleUpdateNickname}
+              onResetNickname={handleResetNickname}
+            />
+          </Suspense>
         );
       case 'gallery':
         return (
@@ -1358,14 +1473,20 @@ export default function App() {
         );
       case 'timeline':
         return (
-          <TimelineApp
-            users={data.users}
-            isDark={isDark}
-            showToast={showToast}
-          />
+          <Suspense fallback={<TimelineSkeleton isDark={isDark} />}>
+            <TimelineApp
+              users={data.users}
+              isDark={isDark}
+              showToast={showToast}
+            />
+          </Suspense>
         );
       case 'bucket':
-        return <BucketApp isDark={isDark} showToast={showToast} />;
+        return (
+          <Suspense fallback={<BucketSkeleton isDark={isDark} />}>
+            <BucketApp isDark={isDark} showToast={showToast} />
+          </Suspense>
+        );
       default:
         return null;
     }
@@ -1375,6 +1496,7 @@ export default function App() {
 
   return (
     <div
+      data-modal-open={modalOrLightboxOpen ? 'true' : undefined}
       className={`min-h-screen w-full relative overflow-x-hidden transition-colors duration-500 selection:bg-rose-200 selection:text-rose-900 ${
         isDark ? 'bg-[#170B13] text-pink-50' : 'bg-[#F7D6DF] text-slate-800'
       }`}
@@ -1387,7 +1509,7 @@ export default function App() {
           avatarAUrl={data?.users.A.avatarUrl ?? cachedAvatars.A}
           avatarBUrl={data?.users.B.avatarUrl ?? cachedAvatars.B}
           bootSettled={Boolean(data || needsAuth || bootError)}
-          onDone={() => setShowSplash(false)}
+          onDone={handleSplashDone}
         />
       )}
 
@@ -1411,7 +1533,9 @@ export default function App() {
           />
         )}
       </div>
-      {liquidBgEnabled && !showSplash && <LiquidSakuraBackground isDark={isDark} />}
+      {liquidBgEnabled && !showSplash && (
+        <LiquidSakuraBackground isDark={isDark} paused={modalOrLightboxOpen} />
+      )}
 
       {/* 桌面端外围手绘手账小涂鸦 */}
       <div className="hidden xl:block fixed top-14 left-8 text-[#EAA1B8]/65 text-lg pointer-events-none select-none z-0">
@@ -1484,7 +1608,7 @@ export default function App() {
                   onClick={() => setIsDark((v) => !v)}
                   aria-label="切换浅色/暗夜手账主题"
                   title="切换浅色/暗夜手账主题"
-                  className={`w-9 h-9 rounded-full flex items-center justify-center backdrop-blur-xl border active:scale-95 transition-transform ${
+                  className={`w-9 h-9 rounded-full flex items-center justify-center border active:scale-95 transition-transform ${
                     isDark
                       ? 'journal-card-dark text-pink-100'
                       : 'journal-card-light text-rose-500'
@@ -1516,6 +1640,7 @@ export default function App() {
               currentUser={data.user.id}
               isDark={isDark}
               variant="mobile"
+              paused={modalOrLightboxOpen}
               onAddSlogan={handleAddHeaderSlogan}
               onSaveSlogans={handleSaveHeaderSlogans}
               onHint={showToast}
@@ -1529,7 +1654,7 @@ export default function App() {
           {/* 移动端底部悬浮奶油手账 Dock */}
           <nav className="fixed bottom-[calc(1rem+var(--safe-bottom))] inset-x-4 max-w-[488px] mx-auto z-20">
             <div
-              className={`px-2.5 py-2 rounded-[28px] backdrop-blur-2xl border flex items-center justify-around ${
+              className={`px-2.5 py-2 rounded-[28px] backdrop-blur-md border flex items-center justify-around ${
                 isDark
                   ? 'journal-card-dark shadow-2xl'
                   : 'journal-card-light shadow-[0_14px_34px_-8px_rgba(154,66,102,0.28)]'
@@ -1581,11 +1706,11 @@ export default function App() {
             </div>
           </nav>
 
-          {/* 移动端 iOS 底部滑出圆角 Sheet */}
+          {/* 移动端 iOS 底部滑出圆角 Sheet（高不透明底色免去全屏 40px 模糊重绘） */}
           {activeApp && (
             <div
               onClick={closeAppModal}
-              className="fixed inset-0 z-40 flex flex-col justify-end bg-black/28 backdrop-blur-[2px]"
+              className="fixed inset-0 z-40 flex flex-col justify-end bg-black/32"
             >
               <div
                 role="dialog"
@@ -1594,9 +1719,9 @@ export default function App() {
                 onClick={(e) => e.stopPropagation()}
                 className={`h-[88vh] max-h-[calc(100dvh-var(--safe-top)-1rem)] w-full max-w-[520px] mx-auto rounded-t-[32px] flex flex-col overflow-hidden border-t shadow-2xl animate-sheet ${
                   isDark
-                    ? 'bg-[#281421]/96 border-pink-200/18'
-                    : 'bg-[#FFFBF6]/96 border-[#F4CEDB]'
-                } backdrop-blur-2xl`}
+                    ? 'bg-[#281421]/[0.98] border-pink-200/18'
+                    : 'bg-[#FFFBF6]/[0.98] border-[#F4CEDB]'
+                }`}
               >
                 <div
                   className={`pt-2.5 pb-2.5 px-5 flex flex-col items-center border-b border-dashed ${
@@ -1660,7 +1785,7 @@ export default function App() {
         /* ================================================================== */
         <main className="relative z-10 max-w-6xl mx-auto px-5 pb-28 pt-3.5">
           <header
-            className={`mb-5 min-h-[60px] py-2 px-4 rounded-2xl backdrop-blur-md border flex items-center justify-between gap-3 text-xs relative ${
+            className={`mb-5 min-h-[60px] py-2 px-4 rounded-2xl backdrop-blur-sm border flex items-center justify-between gap-3 text-xs relative ${
               isDark
                 ? 'journal-card-dark text-pink-100'
                 : 'journal-card-light border-[#EED9CC] text-[#3D2430]'
@@ -1693,6 +1818,7 @@ export default function App() {
                   currentUser={data.user.id}
                   isDark={isDark}
                   variant="desktop"
+                  paused={modalOrLightboxOpen}
                   className="hidden md:flex min-w-0 max-w-[460px]"
                   onAddSlogan={handleAddHeaderSlogan}
                   onSaveSlogans={handleSaveHeaderSlogans}
@@ -1748,16 +1874,7 @@ export default function App() {
                 <span className="max-w-[120px] truncate">{data.user.name}</span>
               </button>
 
-              <div
-                className={`hidden xl:flex items-center gap-1 px-2.5 py-1 rounded-xl border border-dashed tabular-nums font-bold ${
-                  isDark
-                    ? 'bg-[#22101B]/65 border-pink-200/18 text-pink-100'
-                    : 'bg-[#FFF9F2] border-[#EDD5C5] text-[#3D2430]'
-                }`}
-              >
-                <Clock className="w-3.5 h-3.5 text-[#8C6070] dark:text-pink-200/70" />
-                <span>{nowTime}</span>
-              </div>
+              <DesktopHeaderClock isDark={isDark} />
             </div>
           </header>
 
@@ -1792,7 +1909,7 @@ export default function App() {
                     key={app.id}
                     type="button"
                     onClick={() => setActiveApp(app.id)}
-                    className={`${glassCard} backdrop-blur-xl border rounded-2xl p-3.5 flex flex-col items-center text-center hover:-translate-y-1 active:scale-[0.98] transition-all relative overflow-visible group`}
+                    className={`${glassCard} md:backdrop-blur-sm border rounded-2xl p-3.5 flex flex-col items-center text-center hover:-translate-y-1 active:scale-[0.98] transition-transform relative overflow-visible group`}
                   >
                     <span
                       className={`washi-tape ${app.tapeCls} !w-14 !h-3 !px-0 !-top-1.5`}
@@ -1833,17 +1950,17 @@ export default function App() {
           {activeApp && (
             <div
               onClick={closeAppModal}
-              className="fixed inset-0 z-40 bg-black/24 backdrop-blur-[3px] flex items-center justify-center p-5 pb-20"
+              className="fixed inset-0 z-40 bg-black/28 flex items-center justify-center p-5 pb-20"
             >
               <div
                 role="dialog"
                 aria-modal="true"
                 aria-label={activeAppMeta?.label ?? '应用窗口'}
                 onClick={(e) => e.stopPropagation()}
-                className={`w-full max-w-3xl h-[min(78vh,680px)] max-h-[calc(100vh-112px)] rounded-[28px] border shadow-2xl flex flex-col overflow-hidden animate-sheet backdrop-blur-2xl ${
+                className={`w-full max-w-3xl h-[min(78vh,680px)] max-h-[calc(100vh-112px)] rounded-[28px] border shadow-2xl flex flex-col overflow-hidden animate-sheet ${
                   isDark
-                    ? 'bg-[#281421]/95 border-pink-200/20'
-                    : 'bg-[#FFFBF6]/95 border-[#F4CEDB]'
+                    ? 'bg-[#281421]/[0.97] border-pink-200/20'
+                    : 'bg-[#FFFBF6]/[0.97] border-[#F4CEDB]'
                 }`}
               >
                 <div
@@ -1915,7 +2032,7 @@ export default function App() {
           {/* 底部悬浮紧凑手账胶囊 Dock（层级高于弹窗遮罩，支持直接切页或再点关闭） */}
           <nav className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50">
             <div
-              className={`px-3 py-1.5 rounded-full backdrop-blur-xl border flex items-center gap-1.5 relative overflow-visible ${
+              className={`px-3 py-1.5 rounded-full backdrop-blur-md border flex items-center gap-1.5 relative overflow-visible ${
                 isDark
                   ? 'journal-card-dark shadow-2xl'
                   : 'journal-card-light border-[#EDD9CC] shadow-[0_8px_30px_rgba(61,36,48,0.14)]'
@@ -1971,7 +2088,7 @@ export default function App() {
           updatingVisibilityId={updatingPolaroidVisibilityId}
           deletingId={deletingPolaroidId}
           onSelect={setSelectedPolaroid}
-          onClose={() => setSelectedPolaroid(null)}
+          onClose={handleClosePolaroid}
           onToggleFavorite={handleTogglePolaroidFavorite}
           onToggleVisibility={handleTogglePolaroidVisibility}
           onDelete={handleDeletePolaroid}

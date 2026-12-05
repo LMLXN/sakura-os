@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { CheckCircle2, Cloud, Upload } from 'lucide-react';
 import type { R2UsageSummary } from '../../types';
 
@@ -17,7 +17,7 @@ function formatByteLabel(bytes: number): string {
   return `${Math.round(kb)} KB`;
 }
 
-export function R2StorageWidget({
+export const R2StorageWidget = memo(function R2StorageWidget({
   r2Usage,
   isDark,
   isDesktopLayout,
@@ -50,7 +50,7 @@ export function R2StorageWidget({
 
   return (
     <div
-      className={`${isDesktopLayout ? 'col-span-6' : 'col-span-2'} ${glassCard} backdrop-blur-xl border rounded-2xl p-4 flex flex-col justify-between relative overflow-visible`}
+      className={`${isDesktopLayout ? 'col-span-6' : 'col-span-2'} ${glassCard} md:backdrop-blur-sm border rounded-2xl p-4 flex flex-col justify-between relative overflow-visible`}
     >
       <span className="washi-tape washi-mint washi-gingham !left-auto !right-8 !translate-x-0 !rotate-1">
         R2 CLOUD VAULT
@@ -194,4 +194,4 @@ export function R2StorageWidget({
       </div>
     </div>
   );
-}
+});

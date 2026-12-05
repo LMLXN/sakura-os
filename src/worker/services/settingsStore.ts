@@ -407,21 +407,22 @@ export interface R2UsageSummary {
   limitGb: number;
 }
 
-export async function getR2UsageSummary(db: D1Database, limitGbStr?: string): Promise<R2UsageSummary> {
-  const row = await db
-    .prepare(
-      `SELECT
+export const R2_USAGE_SUMMARY_SQL = `SELECT
          COALESCE(SUM(thumb_size_bytes), 0) AS thumb_bytes,
          COALESCE(SUM(CASE WHEN media_type = 'photo' THEN original_size_bytes ELSE 0 END), 0) AS original_photo_bytes,
          COALESCE(SUM(CASE WHEN media_type = 'video' THEN original_size_bytes ELSE 0 END), 0) AS video_bytes
-       FROM media`
-    )
-    .first<{
-      thumb_bytes: number;
-      original_photo_bytes: number;
-      video_bytes: number;
-    }>();
+       FROM media`;
 
+export interface R2UsageRawRow {
+  thumb_bytes: number;
+  original_photo_bytes: number;
+  video_bytes: number;
+}
+
+export function formatR2UsageSummary(
+  row: R2UsageRawRow | null | undefined,
+  limitGbStr?: string
+): R2UsageSummary {
   const parsedLimit = Number(limitGbStr);
   const limitGb = Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : 10;
 
@@ -430,6 +431,116 @@ export async function getR2UsageSummary(db: D1Database, limitGbStr?: string): Pr
     originalPhotoBytes: Number(row?.original_photo_bytes ?? 0),
     videoBytes: Number(row?.video_bytes ?? 0),
     limitGb
+  };
+}
+
+export async function getR2UsageSummary(db: D1Database, limitGbStr?: string): Promise<R2UsageSummary> {
+  const row = await db.prepare(R2_USAGE_SUMMARY_SQL).first<R2UsageRawRow>();
+  return formatR2UsageSummary(row, limitGbStr);
+}
+
+export interface BootstrapSettingsBundle {
+  anniversary: AnniversaryConfig;
+  headerSlogans: HeaderSloganItem[];
+  moodPresets: MoodPresetItem[];
+  pushConfig: PushConfig;
+  avatarsConfig: UserAvatarsConfig;
+  nicknamesConfig: UserNicknamesConfig;
+  momentsWatermark: MomentsReadWatermark | null;
+}
+
+function safeParseJson(raw: string | undefined): unknown {
+  if (!raw) return undefined;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+export function getBootstrapSettingKeys(userId: UserId): string[] {
+  return [
+    'anniversary',
+    HEADER_SLOGANS_KEY,
+    MOOD_PRESETS_KEY,
+    'push_config',
+    USER_AVATARS_KEY,
+    USER_NICKNAMES_KEY,
+    getMomentsSeenKey(userId)
+  ];
+}
+
+export function parseBootstrapSettingsRows(
+  rows: Array<{ key: string; value: string }>,
+  userId: UserId
+): BootstrapSettingsBundle {
+  const map = new Map<string, string>();
+  for (const row of rows) {
+    map.set(row.key, row.value);
+  }
+
+  const rawAnniv = (safeParseJson(map.get('anniversary')) ?? {}) as Partial<AnniversaryConfig>;
+  const anniversary: AnniversaryConfig = {
+    startDateTime: rawAnniv.startDateTime || DEFAULT_ANNIVERSARY.startDateTime,
+    nextTitle: rawAnniv.nextTitle || DEFAULT_ANNIVERSARY.nextTitle,
+    nextDate: rawAnniv.nextDate || DEFAULT_ANNIVERSARY.nextDate
+  };
+
+  const parsedSlogans = normalizeHeaderSlogans(safeParseJson(map.get(HEADER_SLOGANS_KEY)));
+  const headerSlogans =
+    parsedSlogans.length > 0 ? parsedSlogans : DEFAULT_HEADER_SLOGANS.map((item) => ({ ...item }));
+
+  const parsedPresets = normalizeMoodPresets(safeParseJson(map.get(MOOD_PRESETS_KEY)));
+  const moodPresets =
+    parsedPresets.length > 0 ? parsedPresets : DEFAULT_MOOD_PRESETS.map((item) => ({ ...item }));
+
+  const rawPush = (safeParseJson(map.get('push_config')) ?? {}) as Partial<PushConfig>;
+  const pushConfig: PushConfig = {
+    channel: rawPush.channel === 'wecom' ? 'wecom' : 'pushplus',
+    wechatEnabled: rawPush.wechatEnabled ?? true,
+    fcmEnabled: rawPush.fcmEnabled ?? true,
+    ntfyEnabled: rawPush.ntfyEnabled ?? true,
+    prefs: {
+      whisper: rawPush.prefs?.whisper ?? true,
+      mood: rawPush.prefs?.mood ?? true,
+      journal: rawPush.prefs?.journal ?? true,
+      gallery: rawPush.prefs?.gallery ?? true,
+      bucket: rawPush.prefs?.bucket ?? true
+    }
+  };
+
+  const rawAvatars = safeParseJson(map.get(USER_AVATARS_KEY)) as Record<string, unknown> | undefined;
+  const avatarsConfig: UserAvatarsConfig = {};
+  if (rawAvatars && typeof rawAvatars === 'object') {
+    if (isValidAvatarEntry(rawAvatars.A)) {
+      avatarsConfig.A = {
+        key: rawAvatars.A.key.trim(),
+        mimeType: rawAvatars.A.mimeType.trim(),
+        updatedAt: rawAvatars.A.updatedAt
+      };
+    }
+    if (isValidAvatarEntry(rawAvatars.B)) {
+      avatarsConfig.B = {
+        key: rawAvatars.B.key.trim(),
+        mimeType: rawAvatars.B.mimeType.trim(),
+        updatedAt: rawAvatars.B.updatedAt
+      };
+    }
+  }
+
+  const nicknamesConfig = normalizeUserNicknamesConfig(safeParseJson(map.get(USER_NICKNAMES_KEY)));
+
+  const rawWatermark = safeParseJson(map.get(getMomentsSeenKey(userId)));
+  const momentsWatermark = rawWatermark !== undefined ? normalizeMomentsWatermark(rawWatermark) : null;
+
+  return {
+    anniversary,
+    headerSlogans,
+    moodPresets,
+    pushConfig,
+    avatarsConfig,
+    nicknamesConfig,
+    momentsWatermark
   };
 }
 

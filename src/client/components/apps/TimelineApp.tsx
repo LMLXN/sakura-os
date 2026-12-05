@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { ErrorRetryCard, TimelineSkeleton } from '../Skeletons';
@@ -10,7 +10,7 @@ interface TimelineAppProps {
   showToast: (msg: string) => void;
 }
 
-export function TimelineApp({ users, isDark, showToast }: TimelineAppProps) {
+export const TimelineApp = memo(function TimelineApp({ users, isDark, showToast }: TimelineAppProps) {
   const [items, setItems] = useState<TimelineItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -175,10 +175,10 @@ export function TimelineApp({ users, isDark, showToast }: TimelineAppProps) {
                 {showMonthBadge && (
                   <div className="mb-2.5 sticky top-0 z-10">
                     <span
-                      className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-semibold backdrop-blur-md border border-dashed ${
+                      className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-semibold border border-dashed ${
                         isDark
-                          ? 'bg-rose-500/22 border-rose-400/35 text-pink-200'
-                          : 'bg-rose-100/90 border-rose-300/80 text-rose-600'
+                          ? 'bg-[#3B182C]/92 border-rose-400/35 text-pink-200'
+                          : 'bg-rose-100/95 border-rose-300/80 text-rose-600'
                       }`}
                     >
                       {item.monthGroup}
@@ -262,4 +262,4 @@ export function TimelineApp({ users, isDark, showToast }: TimelineAppProps) {
       )}
     </div>
   );
-}
+});

@@ -74,15 +74,12 @@ function buildDownloadFilename(row: Pick<MediaRow, 'title' | 'original_key' | 't
 
 export async function formatGalleryRow(env: AppEnv['Bindings'], row: MediaRow, isDevMock: boolean) {
   const downloadFilename = buildDownloadFilename(row);
-  const [originalUrl, downloadUrl, thumbUrl] = await Promise.all([
+  const [originalUrl, downloadUrl, signedThumbUrl] = await Promise.all([
     signR2GetUrl(env, row.original_key, { isDevMock }),
     signR2GetUrl(env, row.original_key, { isDevMock, downloadFilename }),
-    row.thumb_key
-      ? signR2GetUrl(env, row.thumb_key, { isDevMock })
-      : row.media_type === 'photo'
-        ? signR2GetUrl(env, row.original_key, { isDevMock })
-        : Promise.resolve(null)
+    row.thumb_key ? signR2GetUrl(env, row.thumb_key, { isDevMock }) : Promise.resolve(null)
   ]);
+  const thumbUrl = signedThumbUrl ?? (row.media_type === 'photo' ? originalUrl : null);
 
   return {
     id: row.id,
@@ -320,9 +317,17 @@ galleryRoutes.get('/:id/media', async (c) => {
   }
 
   const rangeHeader = c.req.header('Range');
+  const isDownload = c.req.query('download') === '1';
+  const hasConditional = Boolean(
+    !rangeHeader && !isDownload && (c.req.header('If-None-Match') || c.req.header('If-Modified-Since'))
+  );
   const obj = await c.env.MEDIA_BUCKET.get(
     key,
-    rangeHeader ? { range: c.req.raw.headers } : undefined
+    rangeHeader
+      ? { range: c.req.raw.headers }
+      : hasConditional
+        ? { onlyIf: c.req.raw.headers }
+        : undefined
   );
   if (!obj) {
     return c.json({ error: 'Object not found' }, 404);
@@ -337,12 +342,19 @@ galleryRoutes.get('/:id/media', async (c) => {
     );
   }
   headers.set('Accept-Ranges', 'bytes');
-  headers.set('Cache-Control', 'private, max-age=3600');
+  headers.set(
+    'Cache-Control',
+    isDownload ? 'private, max-age=3600' : 'private, max-age=86400, immutable'
+  );
   if (obj.httpEtag) {
     headers.set('ETag', obj.httpEtag);
   }
 
-  if (c.req.query('download') === '1') {
+  if (!('body' in obj) || !obj.body) {
+    return new Response(null, { status: 304, headers });
+  }
+
+  if (isDownload) {
     headers.set(
       'Content-Disposition',
       `attachment; filename*=UTF-8''${encodeURIComponent(buildDownloadFilename(row))}`
@@ -478,9 +490,17 @@ galleryRoutes.get('/dev-object/:key', async (c) => {
   }
 
   const rangeHeader = c.req.header('Range');
+  const downloadName = c.req.query('download');
+  const hasConditional = Boolean(
+    !rangeHeader && !downloadName && (c.req.header('If-None-Match') || c.req.header('If-Modified-Since'))
+  );
   const obj = await c.env.MEDIA_BUCKET.get(
     key,
-    rangeHeader ? { range: c.req.raw.headers } : undefined
+    rangeHeader
+      ? { range: c.req.raw.headers }
+      : hasConditional
+        ? { onlyIf: c.req.raw.headers }
+        : undefined
   );
   if (!obj) {
     return c.json({ error: 'Object not found' }, 404);
@@ -489,9 +509,18 @@ galleryRoutes.get('/dev-object/:key', async (c) => {
   const headers = new Headers();
   obj.writeHttpMetadata(headers);
   headers.set('Accept-Ranges', 'bytes');
-  headers.set('Cache-Control', 'private, max-age=3600');
+  headers.set(
+    'Cache-Control',
+    downloadName ? 'private, max-age=3600' : 'private, max-age=86400, immutable'
+  );
+  if (obj.httpEtag) {
+    headers.set('ETag', obj.httpEtag);
+  }
 
-  const downloadName = c.req.query('download');
+  if (!('body' in obj) || !obj.body) {
+    return new Response(null, { status: 304, headers });
+  }
+
   if (downloadName) {
     headers.set(
       'Content-Disposition',

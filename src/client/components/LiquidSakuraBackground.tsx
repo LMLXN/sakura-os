@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 
 interface LiquidSakuraBackgroundProps {
   isDark: boolean;
+  paused?: boolean;
 }
 
 interface PearlPalette {
@@ -42,12 +43,25 @@ const DARK_PALETTE: PearlPalette = {
   waveSpecGain: 0.56
 };
 
-const MAX_DPR = 1.5;
+const DESKTOP_MAX_DPR = 1.0;
+const MOBILE_MAX_DPR = 0.75;
+const DESKTOP_IDLE_FRAME_MS = 1000 / 30;
+const MOBILE_IDLE_FRAME_MS = 1000 / 24;
+const DESKTOP_ACTIVE_FRAME_MS = 1000 / 60;
+const MOBILE_ACTIVE_FRAME_MS = 1000 / 45;
 const INITIAL_TIME = 2.4;
 const SIM_DT = 1 / 60;
 const WAVE_C2 = 0.42;
 const WAVE_DAMPING = 0.964;
-const WAVE_LONG_EDGE = 260;
+const DESKTOP_WAVE_LONG_EDGE = 192;
+const MOBILE_WAVE_LONG_EDGE = 144;
+const SCROLL_PAUSE_MS = 140;
+
+function isCompactDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  return coarse || Math.min(window.innerWidth, window.innerHeight) < 768;
+}
 
 const VERTEX_SHADER = `
 attribute vec2 a_pos;
@@ -95,11 +109,25 @@ float vnoise(vec2 p) {
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
-float fbm(vec2 p) {
+// 3 层旋转 fBm 用于低频域扭曲向量，兼顾丝绸流体质感与移动端 GPU 功耗
+float fbmWarp(vec2 p) {
   float v = 0.0;
-  float a = 0.5;
+  float a = 0.54;
   mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
-  for (int i = 0; i < 5; i++) {
+  for (int i = 0; i < 3; i++) {
+    v += a * vnoise(p);
+    p = rot * p * 2.03 + vec2(1.7, 9.2);
+    a *= 0.5;
+  }
+  return v;
+}
+
+// 4 层旋转 fBm 用于终层珠光纹理细节
+float fbmFinal(vec2 p) {
+  float v = 0.0;
+  float a = 0.515;
+  mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+  for (int i = 0; i < 4; i++) {
     v += a * vnoise(p);
     p = rot * p * 2.03 + vec2(1.7, 9.2);
     a *= 0.5;
@@ -124,14 +152,14 @@ void main() {
   // 持续柔美可见的双层 Domain Warping 珠光液面流动
   float t = u_time * 0.52;
   vec2 q = vec2(
-    fbm(p * 1.9 + vec2(t * 0.68, t * 0.28)),
-    fbm(p * 1.9 + vec2(-t * 0.36, t * 0.58) + 3.1)
+    fbmWarp(p * 1.9 + vec2(t * 0.68, t * 0.28)),
+    fbmWarp(p * 1.9 + vec2(-t * 0.36, t * 0.58) + 3.1)
   );
   vec2 r = vec2(
-    fbm(p * 2.2 + 1.8 * q + vec2(1.7, 9.2) + t * 0.38),
-    fbm(p * 2.2 + 1.8 * q + vec2(8.3, 2.8) - t * 0.34)
+    fbmWarp(p * 2.2 + 1.8 * q + vec2(1.7, 9.2) + t * 0.38),
+    fbmWarp(p * 2.2 + 1.8 * q + vec2(8.3, 2.8) - t * 0.34)
   );
-  float f = fbm(p * 2.1 + 1.7 * r + vec2(t * 0.14, -t * 0.10));
+  float f = fbmFinal(p * 2.1 + 1.7 * r + vec2(t * 0.14, -t * 0.10));
 
   // 珠光折光丝绸褶皱（随时间轻缓流转，并随水波起伏微漾）
   float sheen = pow(sin(f * 8.5 + r.x * 4.2 + t * 0.85 + waveHeight * 0.75) * 0.5 + 0.5, 2.2);
@@ -292,6 +320,12 @@ function initGlResources(canvas: HTMLCanvasElement): GlResources | null {
     return null;
   }
 
+  gl.useProgram(program);
+  gl.enableVertexAttribArray(posLoc);
+  gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+  const waveTexLoc = gl.getUniformLocation(program, 'u_waveTex');
+  gl.uniform1i(waveTexLoc, 0);
+
   return {
     gl,
     program,
@@ -301,7 +335,7 @@ function initGlResources(canvas: HTMLCanvasElement): GlResources | null {
     resLoc: gl.getUniformLocation(program, 'u_res'),
     dprLoc: gl.getUniformLocation(program, 'u_dpr'),
     timeLoc: gl.getUniformLocation(program, 'u_time'),
-    waveTexLoc: gl.getUniformLocation(program, 'u_waveTex'),
+    waveTexLoc,
     c1Loc: gl.getUniformLocation(program, 'u_c1'),
     c2Loc: gl.getUniformLocation(program, 'u_c2'),
     c3Loc: gl.getUniformLocation(program, 'u_c3'),
@@ -329,15 +363,16 @@ function lerpVec3(
   out[2] = a[2] + (b[2] - a[2]) * t;
 }
 
-function computeWaveGridSize(cssW: number, cssH: number): [number, number] {
+function computeWaveGridSize(cssW: number, cssH: number, longEdge: number): [number, number] {
   const aspect = cssW / Math.max(cssH, 1);
+  const minShortEdge = Math.min(72, longEdge);
   if (aspect >= 1) {
-    const w = WAVE_LONG_EDGE;
-    const h = clamp(Math.round(WAVE_LONG_EDGE / aspect), 96, WAVE_LONG_EDGE);
+    const w = longEdge;
+    const h = clamp(Math.round(longEdge / aspect), minShortEdge, longEdge);
     return [w, h];
   }
-  const h = WAVE_LONG_EDGE;
-  const w = clamp(Math.round(WAVE_LONG_EDGE * aspect), 96, WAVE_LONG_EDGE);
+  const h = longEdge;
+  const w = clamp(Math.round(longEdge * aspect), minShortEdge, longEdge);
   return [w, h];
 }
 
@@ -481,11 +516,21 @@ function encodeWaveTexture(sim: WaveSim): void {
   }
 }
 
-export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) {
+export const LiquidSakuraBackground = memo(function LiquidSakuraBackground({
+  isDark,
+  paused = false
+}: LiquidSakuraBackgroundProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const isDarkRef = useRef(isDark);
   isDarkRef.current = isDark;
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const syncPlaybackRef = useRef<(() => void) | null>(null);
   const [canvasReady, setCanvasReady] = useState(false);
+
+  useEffect(() => {
+    syncPlaybackRef.current?.();
+  }, [paused]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -496,16 +541,22 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
     let res: GlResources | null = null;
     let contextLost = false;
     let isVisible = document.visibilityState !== 'hidden';
+    let compact = isCompactDevice();
 
     let cssWidth = Math.max(canvas.clientWidth || window.innerWidth || 1, 1);
     let cssHeight = Math.max(canvas.clientHeight || window.innerHeight || 1, 1);
     let effectiveDpr = 1;
+    let scrollPauseUntil = 0;
 
-    const [initGridW, initGridH] = computeWaveGridSize(cssWidth, cssHeight);
+    const [initGridW, initGridH] = computeWaveGridSize(
+      cssWidth,
+      cssHeight,
+      compact ? MOBILE_WAVE_LONG_EDGE : DESKTOP_WAVE_LONG_EDGE
+    );
     let waveSim = createWaveSim(initGridW, initGridH);
 
     let elapsed = INITIAL_TIME;
-    let lastNow = performance.now();
+    let lastDrawNow = performance.now();
     let simAccum = 0;
     let darkBlend = isDarkRef.current ? 1 : 0;
 
@@ -565,25 +616,36 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
     };
 
     const resize = () => {
+      compact = isCompactDevice();
       const rect = canvas.getBoundingClientRect();
       cssWidth = Math.max(rect.width || window.innerWidth || 1, 1);
       cssHeight = Math.max(rect.height || window.innerHeight || 1, 1);
-      const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+      const maxDpr = compact ? MOBILE_MAX_DPR : DESKTOP_MAX_DPR;
+      const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
       const w = Math.max(1, Math.floor(cssWidth * dpr));
       const h = Math.max(1, Math.floor(cssHeight * dpr));
-      if (canvas.width !== w || canvas.height !== h) {
+      const sizeChanged = canvas.width !== w || canvas.height !== h;
+      if (sizeChanged) {
         canvas.width = w;
         canvas.height = h;
       }
       effectiveDpr = w / cssWidth;
 
-      const [nextGridW, nextGridH] = computeWaveGridSize(cssWidth, cssHeight);
+      const [nextGridW, nextGridH] = computeWaveGridSize(
+        cssWidth,
+        cssHeight,
+        compact ? MOBILE_WAVE_LONG_EDGE : DESKTOP_WAVE_LONG_EDGE
+      );
       if (nextGridW !== waveSim.w || nextGridH !== waveSim.h) {
         waveSim = createWaveSim(nextGridW, nextGridH);
         activePointers.clear();
       }
       if (res && !contextLost) {
         res.gl.viewport(0, 0, w, h);
+        // 暂停态若发生窗口缩放，补绘单帧静态画面避免缩放清屏留白
+        if (sizeChanged && pausedRef.current) {
+          drawFrame();
+        }
       }
     };
 
@@ -594,12 +656,7 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
 
       uploadWaveTex();
 
-      gl.viewport(0, 0, canvas.width, canvas.height);
       gl.useProgram(res.program);
-      gl.bindBuffer(gl.ARRAY_BUFFER, res.buffer);
-      gl.enableVertexAttribArray(res.posLoc);
-      gl.vertexAttribPointer(res.posLoc, 2, gl.FLOAT, false, 0, 0);
-
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, res.waveTex);
 
@@ -623,7 +680,6 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
       gl.uniform2f(res.resLoc, canvas.width, canvas.height);
       gl.uniform1f(res.dprLoc, effectiveDpr);
       gl.uniform1f(res.timeLoc, elapsed);
-      gl.uniform1i(res.waveTexLoc, 0);
       gl.uniform3fv(res.c1Loc, c1Buf);
       gl.uniform3fv(res.c2Loc, c2Buf);
       gl.uniform3fv(res.c3Loc, c3Buf);
@@ -645,20 +701,42 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
 
     const step = (now: number) => {
       rafId = 0;
-      if (disposed || !isVisible || contextLost || !res) return;
+      if (disposed || !isVisible || pausedRef.current || contextLost || !res) return;
 
-      const dt = clamp((now - lastNow) / 1000, 0.001, 0.05);
-      lastNow = now;
+      // 页面主动上下滑动期间短暂让出 GPU/主线程，避免与滚动合成争抢
+      if (now < scrollPauseUntil) {
+        lastDrawNow = now;
+        rafId = requestAnimationFrame(step);
+        return;
+      }
+
+      const targetDark = isDarkRef.current ? 1 : 0;
+      const isInteractive = waveSim.active || Math.abs(targetDark - darkBlend) > 0.008;
+      const targetFrameMs = isInteractive
+        ? compact
+          ? MOBILE_ACTIVE_FRAME_MS
+          : DESKTOP_ACTIVE_FRAME_MS
+        : compact
+          ? MOBILE_IDLE_FRAME_MS
+          : DESKTOP_IDLE_FRAME_MS;
+
+      const deltaMs = now - lastDrawNow;
+      if (deltaMs < targetFrameMs - 1.5) {
+        rafId = requestAnimationFrame(step);
+        return;
+      }
+
+      const dt = clamp(deltaMs / 1000, 0.001, 0.1);
+      lastDrawNow = now;
       elapsed += dt;
 
-      // 固定 60Hz 时间步长推进浅水波模拟，确保 60Hz/120Hz/144Hz 屏幕波速与阻尼完全一致
+      // 固定 60Hz 时间步长推进浅水波模拟，确保不同帧率与刷新率下波速与阻尼完全一致
       simAccum = Math.min(simAccum + dt, SIM_DT * 3);
       while (simAccum >= SIM_DT) {
         stepWaveSim(waveSim);
         simAccum -= SIM_DT;
       }
 
-      const targetDark = isDarkRef.current ? 1 : 0;
       darkBlend += (targetDark - darkBlend) * Math.min(1, dt * 6);
 
       drawFrame();
@@ -668,10 +746,24 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
     const startLoop = () => {
       if (disposed || !res || contextLost || !isVisible) return;
       stopLoop();
-      lastNow = performance.now();
+      lastDrawNow = performance.now();
       simAccum = 0;
       drawFrame();
-      rafId = requestAnimationFrame(step);
+      if (!pausedRef.current) {
+        rafId = requestAnimationFrame(step);
+      }
+    };
+
+    syncPlaybackRef.current = () => {
+      if (disposed || !res || contextLost || !isVisible) return;
+      if (pausedRef.current) {
+        activePointers.clear();
+        stopLoop();
+      } else if (!rafId) {
+        lastDrawNow = performance.now();
+        simAccum = 0;
+        rafId = requestAnimationFrame(step);
+      }
     };
 
     const setup = () => {
@@ -690,15 +782,18 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
     };
 
     const toGridCoord = (clientX: number, clientY: number): [number, number] => {
-      const rect = canvas.getBoundingClientRect();
-      const w = Math.max(rect.width || cssWidth, 1);
-      const h = Math.max(rect.height || cssHeight, 1);
-      const u = clamp((clientX - rect.left) / w, 0, 1);
-      const v = clamp((clientY - rect.top) / h, 0, 1);
+      const u = clamp(clientX / Math.max(cssWidth, 1), 0, 1);
+      const v = clamp(clientY / Math.max(cssHeight, 1), 0, 1);
       return [u * (waveSim.w - 1), v * (waveSim.h - 1)];
     };
 
+    const handleWindowScroll = () => {
+      scrollPauseUntil = performance.now() + SCROLL_PAUSE_MS;
+      activePointers.clear();
+    };
+
     const handlePointerMove = (ev: PointerEvent) => {
+      if (pausedRef.current || !isVisible || performance.now() < scrollPauseUntil) return;
       const [gx, gy] = toGridCoord(ev.clientX, ev.clientY);
       const prev = activePointers.get(ev.pointerId);
       if (!prev) {
@@ -709,15 +804,15 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
       const dx = gx - prev.gx;
       const dy = gy - prev.gy;
       const dist = Math.hypot(dx, dy);
-      const stepLen = 0.8;
+      const stepLen = 0.85;
       if (dist < stepLen) return;
 
-      // 按固定弧长步距沿连续划水轨迹注入细窄高斯波槽，兼容 60Hz–1000Hz 鼠标并形成自然 V 形尾波
+      // 按固定弧长步距沿连续划水轨迹注入细窄高斯波槽，兼容高刷鼠标并形成自然 V 形尾波
       const totalSteps = Math.floor(dist / stepLen);
-      const steps = Math.min(totalSteps, 44);
+      const steps = Math.min(totalSteps, compact ? 20 : 32);
       const stepX = (dx / dist) * stepLen;
       const stepY = (dy / dist) * stepLen;
-      const radius = ev.pointerType === 'touch' ? 1.65 : 1.45;
+      const radius = ev.pointerType === 'touch' ? 1.55 : 1.45;
       const speedFactor = clamp(0.75 + dist * 0.04, 0.75, 1.25);
       const perStepStrength = -0.092 * speedFactor;
 
@@ -734,10 +829,11 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
     };
 
     const handlePointerDown = (ev: PointerEvent) => {
+      if (pausedRef.current || !isVisible) return;
       const [gx, gy] = toGridCoord(ev.clientX, ev.clientY);
       activePointers.set(ev.pointerId, { gx, gy });
       // 轻点水面：注入一次轻柔细腻的点波，向外荡开清透涟漪
-      const tapRadius = ev.pointerType === 'touch' ? 1.95 : 1.75;
+      const tapRadius = ev.pointerType === 'touch' ? 1.85 : 1.75;
       stampWaveImpulse(waveSim, gx, gy, tapRadius, -0.42);
     };
 
@@ -787,6 +883,7 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
     canvas.addEventListener('webglcontextlost', handleContextLost);
     canvas.addEventListener('webglcontextrestored', handleContextRestored);
     window.addEventListener('resize', resize, { passive: true });
+    window.addEventListener('scroll', handleWindowScroll, { passive: true });
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('pointerdown', handlePointerDown, { passive: true });
     window.addEventListener('pointerup', handlePointerClear, { passive: true });
@@ -801,11 +898,13 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
 
     return () => {
       disposed = true;
+      syncPlaybackRef.current = null;
       stopLoop();
       resizeObserver?.disconnect();
       canvas.removeEventListener('webglcontextlost', handleContextLost);
       canvas.removeEventListener('webglcontextrestored', handleContextRestored);
       window.removeEventListener('resize', resize);
+      window.removeEventListener('scroll', handleWindowScroll);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('pointerup', handlePointerClear);
@@ -830,4 +929,4 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
       <canvas ref={canvasRef} className="w-full h-full block" />
     </div>
   );
-}
+});

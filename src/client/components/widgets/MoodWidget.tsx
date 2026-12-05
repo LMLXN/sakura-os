@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Edit3, Pencil, Plus, RotateCcw, Smile, Trash2, X } from 'lucide-react';
 import { formatRelativeTime } from '../../lib/calendar';
+import { useMinuteClock } from '../../lib/useClock';
 import { UserAvatar } from '../UserAvatar';
 import type { MoodEntry, MoodPresetItem, UserId, UserProfile } from '../../types';
 
@@ -20,26 +21,27 @@ interface MoodWidgetProps {
   users: Record<UserId, UserProfile>;
   moods: Record<UserId, MoodEntry>;
   moodPresets: MoodPresetItem[];
-  nowMs: number;
   isDark: boolean;
   isDesktopLayout: boolean;
+  paused?: boolean;
   onUpdateMood: (emoji: string, label: string) => Promise<void>;
   onSaveMoodPresets: (presets: MoodPresetItem[]) => Promise<void>;
   onHint: (msg: string) => void;
 }
 
-export function MoodWidget({
+export const MoodWidget = memo(function MoodWidget({
   currentUser,
   users,
   moods,
   moodPresets,
-  nowMs,
   isDark,
   isDesktopLayout,
+  paused = false,
   onUpdateMood,
   onSaveMoodPresets,
   onHint
 }: MoodWidgetProps) {
+  const nowMs = useMinuteClock(!paused);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [customMoodInput, setCustomMoodInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -87,8 +89,8 @@ export function MoodWidget({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closePicker();
     };
-    window.addEventListener('resize', onRelayout);
-    window.addEventListener('scroll', onRelayout, true);
+    window.addEventListener('resize', onRelayout, { passive: true });
+    window.addEventListener('scroll', onRelayout, { capture: true, passive: true });
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('resize', onRelayout);
@@ -185,7 +187,7 @@ export function MoodWidget({
   return (
     <div
       ref={cardRef}
-      className={`${isDesktopLayout ? 'col-span-4' : 'col-span-1'} ${glassCard} backdrop-blur-xl border rounded-2xl ${
+      className={`${isDesktopLayout ? 'col-span-4' : 'col-span-1'} ${glassCard} md:backdrop-blur-sm border rounded-2xl ${
         isDesktopLayout ? 'p-4' : 'px-3 py-4'
       } flex flex-col gap-3 relative overflow-visible`}
     >
@@ -294,7 +296,7 @@ export function MoodWidget({
 
               <div className="relative shrink-0">
                 {isMe && (
-                  <span className="absolute -inset-1 rounded-full bg-rose-400/25 animate-ping-slow" />
+                  <span className="absolute -inset-1 rounded-full bg-rose-400/25 animate-ping-slow bg-anim-pausable" />
                 )}
                 <UserAvatar
                   user={user}
@@ -377,7 +379,7 @@ export function MoodWidget({
                 left: `${popoverStyle.left}px`,
                 width: `${popoverStyle.width}px`
               }}
-              className={`fixed z-[70] p-3.5 rounded-[24px] border backdrop-blur-2xl shadow-2xl animate-fade-in ${
+              className={`fixed z-[70] p-3.5 rounded-[24px] border shadow-2xl animate-fade-in ${
                 isDark ? 'journal-card-dark' : 'journal-card-light'
               }`}
             >
@@ -585,4 +587,4 @@ export function MoodWidget({
         )}
     </div>
   );
-}
+});

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Pencil, Plus, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
 import type { HeaderSloganItem, UserId, UserProfile } from '../types';
@@ -42,18 +42,20 @@ interface CoupleSloganTickerProps {
   currentUser: UserId;
   isDark: boolean;
   variant?: 'mobile' | 'desktop';
+  paused?: boolean;
   className?: string;
   onAddSlogan: (text: string) => Promise<void>;
   onSaveSlogans: (slogans: HeaderSloganItem[]) => Promise<void>;
   onHint: (msg: string) => void;
 }
 
-export function CoupleSloganTicker({
+export const CoupleSloganTicker = memo(function CoupleSloganTicker({
   slogans,
   users,
   currentUser,
   isDark,
   variant = 'mobile',
+  paused = false,
   className = '',
   onAddSlogan,
   onSaveSlogans,
@@ -136,7 +138,7 @@ export function CoupleSloganTicker({
   }, [activeSlogans.length]);
 
   useEffect(() => {
-    if (activeSlogans.length <= 1 || modalOpen) return;
+    if (activeSlogans.length <= 1 || modalOpen || paused) return;
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -170,7 +172,7 @@ export function CoupleSloganTicker({
       }
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [advance, activeSlogans.length, modalOpen]);
+  }, [advance, activeSlogans.length, modalOpen, paused]);
 
   const closeModal = useCallback(() => {
     setModalOpen(false);
@@ -280,10 +282,10 @@ export function CoupleSloganTicker({
       <div
         className={`flex items-center gap-2.5 min-w-0 ${
           isMobile
-            ? `w-full rounded-2xl border border-dashed px-3.5 py-2.5 backdrop-blur-md transition-colors ${
+            ? `w-full rounded-2xl border border-dashed px-3.5 py-2.5 transition-colors ${
                 isDark
-                  ? 'bg-[#2E1826]/78 border-pink-200/22 shadow-[0_8px_22px_-12px_rgba(0,0,0,0.55)]'
-                  : 'bg-[#FFFDF9]/84 border-[#EFC3D3] shadow-[0_8px_20px_-12px_rgba(154,66,102,0.22)]'
+                  ? 'bg-[#2E1826]/90 border-pink-200/22 shadow-[0_8px_22px_-12px_rgba(0,0,0,0.55)]'
+                  : 'bg-[#FFFDF9]/92 border-[#EFC3D3] shadow-[0_8px_20px_-12px_rgba(154,66,102,0.22)]'
               }`
             : `flex-1 px-3 py-1.5 rounded-xl border border-dashed ${
                 isDark
@@ -590,4 +592,4 @@ export function CoupleSloganTicker({
         )}
     </>
   );
-}
+});

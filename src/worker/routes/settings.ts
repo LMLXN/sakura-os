@@ -326,7 +326,12 @@ settingsRoutes.put('/push', async (c) => {
 // POST /api/settings/test-push - 向当前操作者本人发送测试推送
 settingsRoutes.post('/test-push', async (c) => {
   const user = c.get('user');
-  const config = await getPushConfig(c.env.DB);
+  const [config, nicknames] = await Promise.all([
+    getPushConfig(c.env.DB),
+    getUserNicknamesConfig(c.env.DB).catch(() => ({}))
+  ]);
+  const envName = user.id === 'A' ? c.env.USER_A_NAME : c.env.USER_B_NAME;
+  const resolvedName = resolveUserNicknameProfile(user.id, nicknames, envName).name;
   const result = await sendWechatPush(c.env, {
     eventType: 'test',
     actorId: user.id,
@@ -339,7 +344,7 @@ settingsRoutes.post('/test-push', async (c) => {
     channel: result.channel,
     skippedReason: result.skippedReason ?? null,
     results: result.results,
-    targetUser: user.name
+    targetUser: resolvedName
   });
 });
 
@@ -373,11 +378,16 @@ settingsRoutes.get('/push/native-config', async (c) => {
   const ntfyServer = (c.env.NTFY_SERVER || 'https://ntfy.sh').trim().replace(/\/+$/, '');
   const ntfyTopic = resolveNtfyTopic(c.env, user.id)?.trim() || '';
   const ntfyToken = c.env.NTFY_TOKEN?.trim() || '';
-  const registeredDeviceCount = await countUserDeviceTokens(c.env.DB, user.id);
+  const [registeredDeviceCount, nicknames] = await Promise.all([
+    countUserDeviceTokens(c.env.DB, user.id),
+    getUserNicknamesConfig(c.env.DB).catch(() => ({}))
+  ]);
+  const envName = user.id === 'A' ? c.env.USER_A_NAME : c.env.USER_B_NAME;
+  const resolvedName = resolveUserNicknameProfile(user.id, nicknames, envName).name;
 
   return c.json({
     userId: user.id,
-    userName: user.name,
+    userName: resolvedName,
     ntfyServer,
     ntfyTopic,
     ntfyToken,

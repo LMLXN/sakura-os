@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { Heart, History, Lock, Mail, MailOpen, Pencil, Unlock, Undo2 } from 'lucide-react';
 import { formatRelativeTime } from '../../lib/calendar';
+import { useMinuteClock } from '../../lib/useClock';
 import { UserAvatar } from '../UserAvatar';
 import type { UserId, UserProfile, WhisperItem } from '../../types';
 
@@ -9,9 +10,9 @@ interface WhisperWidgetProps {
   users: Record<UserId, UserProfile>;
   whispers: WhisperItem[];
   whispersTotal: number;
-  nowMs: number;
   isDark: boolean;
   isDesktopLayout: boolean;
+  paused?: boolean;
   onSendWhisper: (content: string, sealed: boolean) => Promise<void>;
   onUnsealWhisper: (id: string) => Promise<void>;
   onToggleReceive: (whisper: WhisperItem) => Promise<void>;
@@ -20,14 +21,14 @@ interface WhisperWidgetProps {
   onRecallWhisper: (id: string) => Promise<void>;
 }
 
-export function WhisperWidget({
+export const WhisperWidget = memo(function WhisperWidget({
   currentUser,
   users,
   whispers,
   whispersTotal,
-  nowMs,
   isDark,
   isDesktopLayout,
+  paused = false,
   onSendWhisper,
   onUnsealWhisper,
   onToggleReceive,
@@ -35,6 +36,7 @@ export function WhisperWidget({
   onUpdateWhisper,
   onRecallWhisper
 }: WhisperWidgetProps) {
+  const nowMs = useMinuteClock(!paused);
   const [draft, setDraft] = useState('');
   const [sealOnSend, setSealOnSend] = useState(true);
   const [showHistory, setShowHistory] = useState(false);
@@ -156,7 +158,7 @@ export function WhisperWidget({
 
   return (
     <div
-      className={`${isDesktopLayout ? 'col-span-4' : 'col-span-2'} ${glassCard} backdrop-blur-xl border rounded-2xl p-4 flex flex-col justify-between relative overflow-visible`}
+      className={`${isDesktopLayout ? 'col-span-4' : 'col-span-2'} ${glassCard} md:backdrop-blur-sm border rounded-2xl p-4 flex flex-col justify-between relative overflow-visible`}
     >
       <span className="washi-tape washi-sakura washi-dots">❀ SECRET LETTER ❀</span>
 
@@ -194,7 +196,7 @@ export function WhisperWidget({
 
         <span className="flex h-2.5 w-2.5 relative shrink-0" title={isLatestSealed ? '有未拆封信件' : '手账同步中'}>
           {isLatestSealed && (
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#DE2B54] opacity-75" />
+            <span className="animate-ping bg-anim-pausable absolute inline-flex h-full w-full rounded-full bg-[#DE2B54] opacity-75" />
           )}
           <span
             className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
@@ -677,4 +679,4 @@ export function WhisperWidget({
       </form>
     </div>
   );
-}
+});

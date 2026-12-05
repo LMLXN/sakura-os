@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
@@ -89,7 +89,7 @@ function buildPhotoCandidates(item: GalleryItem): string[] {
   return list;
 }
 
-function GalleryThumbImage({
+const GalleryThumbImage = memo(function GalleryThumbImage({
   item,
   alt,
   eager
@@ -98,16 +98,19 @@ function GalleryThumbImage({
   alt: string;
   eager: boolean;
 }) {
-  const candidates =
-    item.mediaType === 'video'
-      ? Array.from(
-          new Set(
-            [item.thumbUrl, `/api/gallery/${encodeURIComponent(item.id)}/media?variant=thumb`].filter(
-              Boolean
-            ) as string[]
+  const candidates = useMemo(
+    () =>
+      item.mediaType === 'video'
+        ? Array.from(
+            new Set(
+              [item.thumbUrl, `/api/gallery/${encodeURIComponent(item.id)}/media?variant=thumb`].filter(
+                Boolean
+              ) as string[]
+            )
           )
-        )
-      : buildPhotoCandidates(item);
+        : buildPhotoCandidates(item),
+    [item.id, item.mediaType, item.thumbUrl, item.originalUrl]
+  );
   const [idx, setIdx] = useState(0);
   const [failed, setFailed] = useState(false);
 
@@ -132,6 +135,7 @@ function GalleryThumbImage({
       alt={alt}
       loading={eager ? 'eager' : 'lazy'}
       decoding="async"
+      fetchPriority={eager ? 'high' : 'low'}
       onError={() => {
         if (idx + 1 < candidates.length) {
           setIdx((prev) => prev + 1);
@@ -142,7 +146,7 @@ function GalleryThumbImage({
       className="w-full h-full object-cover object-[50%_22%] group-hover:scale-[1.03] transition-transform duration-300"
     />
   );
-}
+});
 
 function LightboxMediaStage({ item, alt }: { item: GalleryItem; alt: string }) {
   const photoCandidates = buildPhotoCandidates(item);
@@ -158,6 +162,7 @@ function LightboxMediaStage({ item, alt }: { item: GalleryItem; alt: string }) {
   const [retryNonce, setRetryNonce] = useState(0);
   const [videoIdx, setVideoIdx] = useState(0);
   const imgRef = useRef<HTMLImageElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
     setPhotoIdx(0);
@@ -165,6 +170,22 @@ function LightboxMediaStage({ item, alt }: { item: GalleryItem; alt: string }) {
     setRetryNonce(0);
     setVideoIdx(0);
   }, [item.id]);
+
+  // 切走视频或关闭灯箱时主动释放 Android WebView 硬件解码器与缓冲区
+  useEffect(() => {
+    if (item.mediaType !== 'video') return;
+    return () => {
+      const video = videoRef.current;
+      if (!video) return;
+      try {
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+      } catch {
+        // ignore media cleanup errors
+      }
+    };
+  }, [item.id, item.mediaType, videoIdx]);
 
   // 命中缓存时立即消除加载提示，避免 onLoad 提前完成导致骨架残留
   useEffect(() => {
@@ -194,9 +215,11 @@ function LightboxMediaStage({ item, alt }: { item: GalleryItem; alt: string }) {
     const videoSrc = videoCandidates[videoIdx] || item.originalUrl;
     return (
       <video
+        ref={videoRef}
         key={`${item.id}-${videoIdx}`}
         src={videoSrc}
         poster={item.thumbUrl || undefined}
+        preload="metadata"
         controls
         autoPlay
         playsInline
@@ -524,7 +547,7 @@ export function GalleryLightbox({
   );
 }
 
-export function GalleryApp({
+export const GalleryApp = memo(function GalleryApp({
   currentUser,
   users,
   isDark,
@@ -709,73 +732,86 @@ export function GalleryApp({
     void runUploadBatch(filesToRetry, retryTarget);
   };
 
-  const toggleFavorite = async (id: string) => {
-    try {
-      const res = await apiFetch<{ id: string; favorite: boolean }>(
-        `/api/gallery/${id}/favorite`,
-        { method: 'PATCH' }
-      );
-      setItems((prev) => {
-        const updated = prev.map((item) =>
-          item.id === id ? { ...item, favorite: res.favorite } : item
+  const toggleFavorite = useCallback(
+    async (id: string) => {
+      try {
+        const res = await apiFetch<{ id: string; favorite: boolean }>(
+          `/api/gallery/${id}/favorite`,
+          { method: 'PATCH' }
         );
-        return tab === 'favorites' ? updated.filter((item) => item.favorite) : updated;
-      });
-      setSelectedItem((prev) =>
-        prev && prev.id === id ? { ...prev, favorite: res.favorite } : prev
-      );
-      showToast(res.favorite ? '已加入精选集 ♥' : '已移出精选集');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '更新精选状态失败');
-    }
-  };
+        setItems((prev) => {
+          const updated = prev.map((item) =>
+            item.id === id ? { ...item, favorite: res.favorite } : item
+          );
+          return tab === 'favorites' ? updated.filter((item) => item.favorite) : updated;
+        });
+        setSelectedItem((prev) =>
+          prev && prev.id === id ? { ...prev, favorite: res.favorite } : prev
+        );
+        showToast(res.favorite ? '已加入精选集 ♥' : '已移出精选集');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '更新精选状态失败');
+      }
+    },
+    [tab, showToast]
+  );
 
-  const handleToggleVisibility = async (item: GalleryItem) => {
-    if (updatingVisibilityId) return;
-    const nextVisibility: MediaVisibility = item.visibility === 'private' ? 'shared' : 'private';
-    setUpdatingVisibilityId(item.id);
-    try {
-      const res = await apiFetch<{ id: string; visibility: MediaVisibility }>(
-        `/api/gallery/${item.id}/visibility`,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({ visibility: nextVisibility })
-        }
-      );
-      setItems((prev) => prev.filter((it) => it.id !== item.id));
-      setSelectedItem((prev) =>
-        prev && prev.id === item.id ? { ...prev, visibility: res.visibility } : prev
-      );
-      showToast(
-        res.visibility === 'private'
-          ? '已移至「仅自己可见」分区'
-          : '已移至「双方都可见」分区'
-      );
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '切换分区失败');
-    } finally {
-      setUpdatingVisibilityId(null);
-    }
-  };
+  const handleToggleVisibility = useCallback(
+    async (item: GalleryItem) => {
+      if (updatingVisibilityId) return;
+      const nextVisibility: MediaVisibility = item.visibility === 'private' ? 'shared' : 'private';
+      setUpdatingVisibilityId(item.id);
+      try {
+        const res = await apiFetch<{ id: string; visibility: MediaVisibility }>(
+          `/api/gallery/${item.id}/visibility`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({ visibility: nextVisibility })
+          }
+        );
+        setItems((prev) => prev.filter((it) => it.id !== item.id));
+        setSelectedItem((prev) =>
+          prev && prev.id === item.id ? { ...prev, visibility: res.visibility } : prev
+        );
+        showToast(
+          res.visibility === 'private'
+            ? '已移至「仅自己可见」分区'
+            : '已移至「双方都可见」分区'
+        );
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '切换分区失败');
+      } finally {
+        setUpdatingVisibilityId(null);
+      }
+    },
+    [updatingVisibilityId, showToast]
+  );
 
-  const handleDelete = async (id: string) => {
-    if (deletingId) return;
-    setDeletingId(id);
-    try {
-      const res = await apiFetch<{ ok: boolean; id: string; r2Usage: R2UsageSummary }>(
-        `/api/gallery/${id}`,
-        { method: 'DELETE' }
-      );
-      setItems((prev) => prev.filter((item) => item.id !== id));
-      setSelectedItem((prev) => (prev?.id === id ? null : prev));
-      onR2Update(res.r2Usage);
-      showToast('已从相册和 R2 存储中删除');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '删除失败');
-    } finally {
-      setDeletingId(null);
-    }
-  };
+  const handleDelete = useCallback(
+    async (id: string) => {
+      if (deletingId) return;
+      setDeletingId(id);
+      try {
+        const res = await apiFetch<{ ok: boolean; id: string; r2Usage: R2UsageSummary }>(
+          `/api/gallery/${id}`,
+          { method: 'DELETE' }
+        );
+        setItems((prev) => prev.filter((item) => item.id !== id));
+        setSelectedItem((prev) => (prev?.id === id ? null : prev));
+        onR2Update(res.r2Usage);
+        showToast('已从相册和 R2 存储中删除');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '删除失败');
+      } finally {
+        setDeletingId(null);
+      }
+    },
+    [deletingId, onR2Update, showToast]
+  );
+
+  const handleCloseLightbox = useCallback(() => {
+    setSelectedItem(null);
+  }, []);
 
   const overallUploadPercent = uploadBatch
     ? Math.min(
@@ -1113,7 +1149,7 @@ export function GalleryApp({
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3 pt-1">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
             {items.map((item, idx) => {
               const caption = formatPhotoDisplayTitle(item.title, {
                 location: item.location,
@@ -1121,40 +1157,41 @@ export function GalleryApp({
                 isVideo: item.mediaType === 'video'
               });
               return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setSelectedItem(item)}
-                  aria-label={`查看${item.mediaType === 'video' ? '视频' : '照片'}：${caption.text}（${item.takenDate}）`}
-                  className={`group relative rounded-[20px] border p-1.5 block w-full text-left cursor-pointer transition-all hover:-translate-y-0.5 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
-                    isDark ? 'journal-polaroid-dark' : 'journal-polaroid-light'
-                  }`}
-                >
-                  <span
-                    className={`washi-tape ${
-                      idx % 2 === 0 ? 'washi-sakura' : 'washi-peach'
-                    } !w-9 !h-2 !px-0 !-top-1`}
-                    aria-hidden="true"
-                  />
-                  <div className="relative aspect-square w-full rounded-[14px] overflow-hidden bg-rose-50/60 dark:bg-black/25">
-                    {item.thumbUrl || item.mediaType === 'photo' ? (
-                      <GalleryThumbImage item={item} alt={caption.text} eager={idx < 8} />
-                    ) : (
-                      <div className="w-full h-full bg-gradient-to-br from-rose-400/80 via-pink-500/75 to-fuchsia-600/80 flex items-center justify-center text-white">
-                        <Film className="w-7 h-7 opacity-90" aria-hidden="true" />
-                      </div>
-                    )}
+                <div key={item.id} className="gallery-cell-opt pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedItem(item)}
+                    aria-label={`查看${item.mediaType === 'video' ? '视频' : '照片'}：${caption.text}（${item.takenDate}）`}
+                    className={`group relative rounded-[20px] border p-1.5 block w-full text-left cursor-pointer transition-transform hover:-translate-y-0.5 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
+                      isDark ? 'journal-polaroid-dark' : 'journal-polaroid-light'
+                    }`}
+                  >
+                    <span
+                      className={`washi-tape ${
+                        idx % 2 === 0 ? 'washi-sakura' : 'washi-peach'
+                      } !w-9 !h-2 !px-0 !-top-1`}
+                      aria-hidden="true"
+                    />
+                    <div className="relative aspect-square w-full rounded-[14px] overflow-hidden bg-rose-50/60 dark:bg-black/25">
+                      {item.thumbUrl || item.mediaType === 'photo' ? (
+                        <GalleryThumbImage item={item} alt={caption.text} eager={idx < 6} />
+                      ) : (
+                        <div className="w-full h-full bg-gradient-to-br from-rose-400/80 via-pink-500/75 to-fuchsia-600/80 flex items-center justify-center text-white">
+                          <Film className="w-7 h-7 opacity-90" aria-hidden="true" />
+                        </div>
+                      )}
 
-                    {item.mediaType === 'video' && (
-                      <span
-                        aria-hidden="true"
-                        className="pointer-events-none absolute bottom-2 right-2 w-7 h-7 rounded-full bg-[#1A0D16]/72 border border-white/25 text-white flex items-center justify-center shadow-sm"
-                      >
-                        <Play className="w-3.5 h-3.5 fill-white ml-0.5" />
-                      </span>
-                    )}
-                  </div>
-                </button>
+                      {item.mediaType === 'video' && (
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute bottom-2 right-2 w-7 h-7 rounded-full bg-[#1A0D16]/72 border border-white/25 text-white flex items-center justify-center shadow-sm"
+                        >
+                          <Play className="w-3.5 h-3.5 fill-white ml-0.5" />
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                </div>
               );
             })}
           </div>
@@ -1188,7 +1225,7 @@ export function GalleryApp({
           updatingVisibilityId={updatingVisibilityId}
           deletingId={deletingId}
           onSelect={setSelectedItem}
-          onClose={() => setSelectedItem(null)}
+          onClose={handleCloseLightbox}
           onToggleFavorite={toggleFavorite}
           onToggleVisibility={handleToggleVisibility}
           onDelete={handleDelete}
@@ -1196,4 +1233,4 @@ export function GalleryApp({
       )}
     </div>
   );
-}
+});

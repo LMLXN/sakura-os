@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Heart, Loader2, MapPin, Send, Trash2, Upload, X } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { formatRelativeTime } from '../../lib/calendar';
 import { uploadPhotoToR2 } from '../../lib/mediaUpload';
+import { useMinuteClock } from '../../lib/useClock';
 import { computeReadWatermarkFromMoments } from '../../../shared/momentsUnread';
 import { ErrorRetryCard, JournalSkeleton } from '../Skeletons';
 import { UserAvatar } from '../UserAvatar';
@@ -25,7 +26,6 @@ interface PendingPhoto {
 interface JournalAppProps {
   currentUser: UserId;
   users: Record<UserId, UserProfile>;
-  nowMs: number;
   isDark: boolean;
   refreshSignal?: number;
   onR2Update: (usage: R2UsageSummary) => void;
@@ -37,10 +37,215 @@ interface JournalAppProps {
 const JOURNAL_SILENT_POLL_MS = 30_000;
 const JOURNAL_FOREGROUND_THROTTLE_MS = 10_000;
 
-export function JournalApp({
+interface MomentCardProps {
+  moment: MomentItem;
+  index: number;
+  currentUser: UserId;
+  users: Record<UserId, UserProfile>;
+  nowMs: number;
+  isDark: boolean;
+  cardStyle: string;
+  muted: string;
+  onToggleLike: (id: string) => Promise<void>;
+  onAddComment: (momentId: string, content: string) => Promise<boolean>;
+  onDelete: (id: string) => Promise<void>;
+  onOpenMedia: (media: MediaAttachment) => void;
+}
+
+const MomentCard = memo(function MomentCard({
+  moment: m,
+  index: idx,
   currentUser,
   users,
   nowMs,
+  isDark,
+  cardStyle,
+  muted,
+  onToggleLike,
+  onAddComment,
+  onDelete,
+  onOpenMedia
+}: MomentCardProps) {
+  const [commentDraft, setCommentDraft] = useState('');
+  const user = users[m.author];
+  const liked = m.likes.includes(currentUser);
+  const gridCols =
+    m.media.length === 1
+      ? 'grid-cols-1 max-w-md'
+      : m.media.length === 2
+        ? 'grid-cols-2'
+        : 'grid-cols-3';
+
+  const submitComment = async () => {
+    const trimmed = commentDraft.trim();
+    if (!trimmed) return;
+    const ok = await onAddComment(m.id, trimmed);
+    if (ok) {
+      setCommentDraft('');
+    }
+  };
+
+  return (
+    <div className="journal-item-opt pt-2">
+      <article
+        className={`rounded-[22px] border p-4 space-y-2.5 relative overflow-visible ${cardStyle}`}
+      >
+        <span
+          className={`washi-tape ${
+            idx % 2 === 0 ? 'washi-sakura washi-dots' : 'washi-peach washi-gingham'
+          } !w-12 !h-2.5 !px-0 !-top-1.5`}
+          aria-hidden="true"
+        />
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <UserAvatar
+              user={user}
+              className="w-9 h-9"
+              textClassName="text-white font-semibold text-sm"
+            />
+            <div>
+              <div className="text-sm font-bold">{user.name}</div>
+              <div className={`text-[11px] flex items-center gap-1.5 ${muted}`}>
+                <span>{formatRelativeTime(m.createdAt, nowMs)}</span>
+                {m.location && (
+                  <>
+                    <span>·</span>
+                    <span className="flex items-center gap-0.5">
+                      <MapPin className="w-3 h-3" />
+                      {m.location}
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+          {m.author === currentUser && (
+            <button
+              type="button"
+              onClick={() => void onDelete(m.id)}
+              aria-label="删除碎碎念"
+              className={`p-1.5 rounded-full opacity-75 hover:opacity-100 hover:bg-rose-500/12 hover:text-rose-500 transition ${muted}`}
+              title="删除碎碎念"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        {m.content && (
+          <p className="text-[13.5px] leading-relaxed whitespace-pre-wrap">{m.content}</p>
+        )}
+
+        {m.media.length > 0 && (
+          <div className={`grid gap-2 ${gridCols}`}>
+            {m.media.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => onOpenMedia(p)}
+                className={`p-1 pb-2 rounded-[18px] border overflow-hidden text-left transition-transform hover:-translate-y-0.5 ${
+                  isDark ? 'journal-polaroid-dark' : 'journal-polaroid-light'
+                }`}
+              >
+                <div
+                  className={`w-full rounded-[13px] overflow-hidden ${
+                    m.media.length === 1 ? 'aspect-[16/10]' : 'aspect-[4/3]'
+                  }`}
+                >
+                  <img
+                    src={p.thumbUrl}
+                    alt={p.title || '碎碎念照片'}
+                    loading="lazy"
+                    decoding="async"
+                    onError={(e) => {
+                      if (!e.currentTarget.dataset.fallbackApplied) {
+                        e.currentTarget.dataset.fallbackApplied = '1';
+                        e.currentTarget.src = `/api/gallery/${encodeURIComponent(p.id)}/media?variant=thumb`;
+                      }
+                    }}
+                    className="w-full h-full object-cover object-[50%_22%] hover:scale-[1.03] transition-transform duration-300"
+                  />
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div
+          className={`flex items-center justify-between pt-2 border-t border-dashed ${
+            isDark ? 'border-pink-200/15' : 'border-[#EFC3D3]'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => void onToggleLike(m.id)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all active:scale-90 ${
+              liked
+                ? 'bg-rose-500/15 text-rose-500'
+                : isDark
+                  ? 'bg-white/6 text-pink-200/70'
+                  : 'bg-[#FFF2EC] text-[#7D5C6B]'
+            }`}
+          >
+            <Heart className={`w-3.5 h-3.5 ${liked ? 'fill-rose-500 text-rose-500' : ''}`} />
+            <span className="tabular-nums">{m.likes.length || '喜欢'}</span>
+          </button>
+          <span className={`text-[11px] ${muted}`}>{m.comments.length} 条回复</span>
+        </div>
+
+        {m.comments.length > 0 && (
+          <div
+            className={`rounded-2xl p-3 space-y-2 border border-dashed ${
+              isDark
+                ? 'bg-[#22101B]/65 border-pink-200/15'
+                : 'bg-[#FFF4EE]/75 border-[#F2C7D6]'
+            }`}
+          >
+            {m.comments.map((c) => (
+              <div key={c.id} className="text-xs flex items-baseline justify-between gap-2">
+                <div>
+                  <span className="font-semibold text-rose-500 mr-1.5">
+                    {users[c.author].name}：
+                  </span>
+                  <span>{c.content}</span>
+                </div>
+                <span className={`text-[10px] shrink-0 ${muted}`}>
+                  {formatRelativeTime(c.createdAt, nowMs)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="flex items-center gap-2">
+          <input
+            value={commentDraft}
+            onChange={(e) => setCommentDraft(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && void submitComment()}
+            placeholder="回复一句…"
+            className={`flex-1 text-xs px-3.5 py-2 rounded-full border outline-none ${
+              isDark
+                ? 'bg-black/20 border-pink-200/15 text-pink-50 placeholder:text-pink-200/35'
+                : 'bg-white border-rose-100 text-slate-800'
+            }`}
+          />
+          <button
+            type="button"
+            onClick={() => void submitComment()}
+            aria-label="发送回复"
+            className="p-2 rounded-full bg-rose-500 text-white active:scale-90 transition-transform"
+          >
+            <Send className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </article>
+    </div>
+  );
+});
+
+export const JournalApp = memo(function JournalApp({
+  currentUser,
+  users,
   isDark,
   refreshSignal = 0,
   onR2Update,
@@ -48,6 +253,7 @@ export function JournalApp({
   onMomentsViewed,
   showToast
 }: JournalAppProps) {
+  const nowMs = useMinuteClock(true);
   const [moments, setMoments] = useState<MomentItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -58,12 +264,12 @@ export function JournalApp({
   const [publishing, setPublishing] = useState(false);
   const [uploadStatus, setUploadStatus] = useState('');
   const [uploadPercent, setUploadPercent] = useState(0);
-  const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [lightboxMedia, setLightboxMedia] = useState<MediaAttachment | null>(null);
   const [lightboxSrcIdx, setLightboxSrcIdx] = useState(0);
   const totalCountRef = useRef(0);
   const publishingRef = useRef(false);
   const lastSilentRefreshRef = useRef(0);
+  const pendingPhotosRef = useRef<PendingPhoto[]>([]);
   const onMomentsViewedRef = useRef(onMomentsViewed);
   const showToastRef = useRef(showToast);
 
@@ -95,7 +301,8 @@ export function JournalApp({
           totalCount?: number;
           readCursor?: MomentsReadWatermark;
         }>('/api/moments');
-        setMoments(data.items);
+        const serialized = JSON.stringify(data.items);
+        setMoments((prev) => (silent && JSON.stringify(prev) === serialized ? prev : data.items));
         const totalCount =
           typeof data.totalCount === 'number' ? data.totalCount : data.items.length;
         totalCountRef.current = totalCount;
@@ -155,10 +362,14 @@ export function JournalApp({
   }, [loadMoments]);
 
   useEffect(() => {
-    return () => {
-      pendingPhotos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
-    };
+    pendingPhotosRef.current = pendingPhotos;
   }, [pendingPhotos]);
+
+  useEffect(() => {
+    return () => {
+      pendingPhotosRef.current.forEach((p) => URL.revokeObjectURL(p.previewUrl));
+    };
+  }, []);
 
   useEffect(() => {
     if (!lightboxMedia) return;
@@ -255,20 +466,20 @@ export function JournalApp({
     }
   };
 
-  const toggleLike = async (id: string) => {
+  const toggleLike = useCallback(async (id: string) => {
     try {
       const res = await apiFetch<{ id: string; likes: UserId[] }>(`/api/moments/${id}/like`, {
         method: 'POST'
       });
       setMoments((prev) => prev.map((m) => (m.id === id ? { ...m, likes: res.likes } : m)));
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '操作失败');
+      showToastRef.current(err instanceof Error ? err.message : '操作失败');
     }
-  };
+  }, []);
 
-  const handleAddComment = async (momentId: string) => {
-    const draft = (commentDrafts[momentId] || '').trim();
-    if (!draft) return;
+  const handleAddComment = useCallback(async (momentId: string, draft: string): Promise<boolean> => {
+    const trimmed = draft.trim();
+    if (!trimmed) return false;
     try {
       const comment = await apiFetch<{
         id: string;
@@ -277,30 +488,32 @@ export function JournalApp({
         createdAt: number;
       }>(`/api/moments/${momentId}/comments`, {
         method: 'POST',
-        body: JSON.stringify({ content: draft })
+        body: JSON.stringify({ content: trimmed })
       });
       setMoments((prev) =>
-        prev.map((m) =>
-          m.id === momentId ? { ...m, comments: [...m.comments, comment] } : m
-        )
+        prev.map((m) => (m.id === momentId ? { ...m, comments: [...m.comments, comment] } : m))
       );
-      setCommentDrafts((prev) => ({ ...prev, [momentId]: '' }));
+      return true;
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '回复失败');
+      showToastRef.current(err instanceof Error ? err.message : '回复失败');
+      return false;
     }
-  };
+  }, []);
 
-  const handleDeleteMoment = async (id: string) => {
-    try {
-      await apiFetch(`/api/moments/${id}`, { method: 'DELETE' });
-      setMoments((prev) => prev.filter((m) => m.id !== id));
-      totalCountRef.current = Math.max(0, totalCountRef.current - 1);
-      onMomentsCountChange(totalCountRef.current);
-      showToast('已删除这条碎碎念');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '删除失败');
-    }
-  };
+  const handleDeleteMoment = useCallback(
+    async (id: string) => {
+      try {
+        await apiFetch(`/api/moments/${id}`, { method: 'DELETE' });
+        setMoments((prev) => prev.filter((m) => m.id !== id));
+        totalCountRef.current = Math.max(0, totalCountRef.current - 1);
+        onMomentsCountChange(totalCountRef.current);
+        showToastRef.current('已删除这条碎碎念');
+      } catch (err) {
+        showToastRef.current(err instanceof Error ? err.message : '删除失败');
+      }
+    },
+    [onMomentsCountChange]
+  );
 
   return (
     <div className="space-y-4">
@@ -436,174 +649,24 @@ export function JournalApp({
           这里还没有碎碎念，点击上方「写一条」记录你们的第一个日常吧 🌸
         </div>
       ) : (
-        <div className="space-y-4 pt-1">
-          {moments.map((m, idx) => {
-            const user = users[m.author];
-            const liked = m.likes.includes(currentUser);
-            const gridCols =
-              m.media.length === 1
-                ? 'grid-cols-1 max-w-md'
-                : m.media.length === 2
-                  ? 'grid-cols-2'
-                  : 'grid-cols-3';
-            return (
-              <article
-                key={m.id}
-                className={`rounded-[22px] border p-4 space-y-2.5 relative overflow-visible ${cardStyle}`}
-              >
-                <span
-                  className={`washi-tape ${
-                    idx % 2 === 0 ? 'washi-sakura washi-dots' : 'washi-peach washi-gingham'
-                  } !w-12 !h-2.5 !px-0 !-top-1.5`}
-                  aria-hidden="true"
-                />
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <UserAvatar
-                      user={user}
-                      className="w-9 h-9"
-                      textClassName="text-white font-semibold text-sm"
-                    />
-                    <div>
-                      <div className="text-sm font-bold">{user.name}</div>
-                      <div className={`text-[11px] flex items-center gap-1.5 ${muted}`}>
-                        <span>{formatRelativeTime(m.createdAt, nowMs)}</span>
-                        {m.location && (
-                          <>
-                            <span>·</span>
-                            <span className="flex items-center gap-0.5">
-                              <MapPin className="w-3 h-3" />
-                              {m.location}
-                            </span>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                  {m.author === currentUser && (
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteMoment(m.id)}
-                      aria-label="删除碎碎念"
-                      className={`p-1.5 rounded-full opacity-75 hover:opacity-100 hover:bg-rose-500/12 hover:text-rose-500 transition ${muted}`}
-                      title="删除碎碎念"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                {m.content && (
-                  <p className="text-[13.5px] leading-relaxed whitespace-pre-wrap">{m.content}</p>
-                )}
-
-                {m.media.length > 0 && (
-                  <div className={`grid gap-2 ${gridCols}`}>
-                    {m.media.map((p) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => setLightboxMedia(p)}
-                        className={`p-1 pb-2 rounded-[18px] border overflow-hidden text-left transition-transform hover:-translate-y-0.5 ${
-                          isDark ? 'journal-polaroid-dark' : 'journal-polaroid-light'
-                        }`}
-                      >
-                        <div
-                          className={`w-full rounded-[13px] overflow-hidden ${
-                            m.media.length === 1 ? 'aspect-[16/10]' : 'aspect-[4/3]'
-                          }`}
-                        >
-                          <img
-                            src={p.thumbUrl}
-                            alt={p.title || '碎碎念照片'}
-                            loading="lazy"
-                            decoding="async"
-                            onError={(e) => {
-                              if (!e.currentTarget.dataset.fallbackApplied) {
-                                e.currentTarget.dataset.fallbackApplied = '1';
-                                e.currentTarget.src = `/api/gallery/${encodeURIComponent(p.id)}/media?variant=thumb`;
-                              }
-                            }}
-                            className="w-full h-full object-cover object-[50%_22%] hover:scale-[1.03] transition-transform duration-300"
-                          />
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                <div
-                  className={`flex items-center justify-between pt-2 border-t border-dashed ${
-                    isDark ? 'border-pink-200/15' : 'border-[#EFC3D3]'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => void toggleLike(m.id)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all active:scale-90 ${
-                      liked
-                        ? 'bg-rose-500/15 text-rose-500'
-                        : isDark
-                          ? 'bg-white/6 text-pink-200/70'
-                          : 'bg-[#FFF2EC] text-[#7D5C6B]'
-                    }`}
-                  >
-                    <Heart className={`w-3.5 h-3.5 ${liked ? 'fill-rose-500 text-rose-500' : ''}`} />
-                    <span className="tabular-nums">{m.likes.length || '喜欢'}</span>
-                  </button>
-                  <span className={`text-[11px] ${muted}`}>{m.comments.length} 条回复</span>
-                </div>
-
-                {m.comments.length > 0 && (
-                  <div
-                    className={`rounded-2xl p-3 space-y-2 border border-dashed ${
-                      isDark
-                        ? 'bg-[#22101B]/65 border-pink-200/15'
-                        : 'bg-[#FFF4EE]/75 border-[#F2C7D6]'
-                    }`}
-                  >
-                    {m.comments.map((c) => (
-                      <div key={c.id} className="text-xs flex items-baseline justify-between gap-2">
-                        <div>
-                          <span className="font-semibold text-rose-500 mr-1.5">
-                            {users[c.author].name}：
-                          </span>
-                          <span>{c.content}</span>
-                        </div>
-                        <span className={`text-[10px] shrink-0 ${muted}`}>
-                          {formatRelativeTime(c.createdAt, nowMs)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <div className="flex items-center gap-2">
-                  <input
-                    value={commentDrafts[m.id] || ''}
-                    onChange={(e) =>
-                      setCommentDrafts((prev) => ({ ...prev, [m.id]: e.target.value }))
-                    }
-                    onKeyDown={(e) => e.key === 'Enter' && void handleAddComment(m.id)}
-                    placeholder="回复一句…"
-                    className={`flex-1 text-xs px-3.5 py-2 rounded-full border outline-none ${
-                      isDark
-                        ? 'bg-black/20 border-pink-200/15 text-pink-50 placeholder:text-pink-200/35'
-                        : 'bg-white border-rose-100 text-slate-800'
-                    }`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void handleAddComment(m.id)}
-                    aria-label="发送回复"
-                    className="p-2 rounded-full bg-rose-500 text-white active:scale-90 transition-transform"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </article>
-            );
-          })}
+        <div className="space-y-2.5">
+          {moments.map((m, idx) => (
+            <MomentCard
+              key={m.id}
+              moment={m}
+              index={idx}
+              currentUser={currentUser}
+              users={users}
+              nowMs={nowMs}
+              isDark={isDark}
+              cardStyle={cardStyle}
+              muted={muted}
+              onToggleLike={toggleLike}
+              onAddComment={handleAddComment}
+              onDelete={handleDeleteMoment}
+              onOpenMedia={setLightboxMedia}
+            />
+          ))}
         </div>
       )}
 
@@ -658,4 +721,4 @@ export function JournalApp({
         )}
     </div>
   );
-}
+});

@@ -49,7 +49,7 @@ export function IdentityGate({ isDark, onToggleTheme, onSuccess }: IdentityGateP
         type="button"
         onClick={onToggleTheme}
         aria-label="切换浅色/深色主题"
-        className={`fixed top-[calc(1.25rem+var(--safe-top))] right-5 px-3.5 py-1.5 rounded-full flex items-center gap-1.5 text-xs font-semibold backdrop-blur-xl border active:scale-95 transition-all ${
+        className={`fixed top-[calc(1.25rem+var(--safe-top))] right-5 px-3.5 py-1.5 rounded-full flex items-center gap-1.5 text-xs font-semibold md:backdrop-blur-sm border active:scale-95 transition-transform ${
           isDark
             ? 'journal-card-dark text-pink-100'
             : 'journal-card-light text-rose-500'
@@ -60,7 +60,7 @@ export function IdentityGate({ isDark, onToggleTheme, onSuccess }: IdentityGateP
       </button>
 
       <div
-        className={`w-full max-w-[404px] rounded-[30px] border backdrop-blur-2xl p-7 sm:p-8 space-y-6 relative ${cardSurface}`}
+        className={`w-full max-w-[404px] rounded-[30px] border md:backdrop-blur-md p-7 sm:p-8 space-y-6 relative ${cardSurface}`}
       >
         <span className="washi-tape washi-sakura">♥ SAKURA JOURNAL ♥</span>
 

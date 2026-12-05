@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Dices, Plus, Shuffle, Utensils, X } from 'lucide-react';
 import type { FoodItem } from '../../types';
 
@@ -117,7 +117,7 @@ function getTopSliceIndex(wheelDeg: number, sliceCount: number): number {
   return Math.floor(pointerAngle / sliceDeg) % sliceCount;
 }
 
-export function FoodWheelWidget({
+export const FoodWheelWidget = memo(function FoodWheelWidget({
   foods,
   isDark,
   isDesktopLayout,
@@ -267,7 +267,7 @@ export function FoodWheelWidget({
 
   return (
     <div
-      className={`${isDesktopLayout ? 'col-span-6' : 'col-span-2'} ${glassCard} backdrop-blur-xl border rounded-2xl p-4 flex flex-col justify-between relative overflow-visible`}
+      className={`${isDesktopLayout ? 'col-span-6' : 'col-span-2'} ${glassCard} md:backdrop-blur-sm border rounded-2xl p-4 flex flex-col justify-between relative overflow-visible`}
     >
       <span className="washi-tape washi-peach washi-dots !left-8 !translate-x-0 !-rotate-2">
         FOOD DECISION
@@ -301,14 +301,15 @@ export function FoodWheelWidget({
             className="w-0 h-0 border-l-[6px] border-r-[6px] border-t-[10px] border-l-transparent border-r-transparent border-t-[#F43F5E] mb-0.5 drop-shadow-xs z-10"
             aria-hidden="true"
           />
-          <div className="relative w-40 h-40 sm:w-[168px] sm:h-[168px]">
+          <div className="relative w-40 h-40 sm:w-[168px] sm:h-[168px] rounded-full shadow-[0_6px_16px_-4px_rgba(154,66,102,0.22)]">
             <svg
               viewBox="0 0 200 200"
               style={{
                 transform: `rotate(${wheelDeg}deg)`,
-                transition: 'transform 1.85s cubic-bezier(0.17, 0.67, 0.12, 0.99)'
+                transition: 'transform 1.85s cubic-bezier(0.17, 0.67, 0.12, 0.99)',
+                willChange: isSpinning ? 'transform' : undefined
               }}
-              className="w-full h-full drop-shadow-md"
+              className="w-full h-full"
             >
               {wheelFoods.length === 0 ? (
                 <circle cx="100" cy="100" r="92" fill="#FFE2EB" stroke="#FFFDF9" strokeWidth="2.2" />
@@ -523,4 +524,4 @@ export function FoodWheelWidget({
       </div>
     </div>
   );
-}
+});

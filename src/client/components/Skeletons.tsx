@@ -31,7 +31,7 @@ export function DesktopSkeleton({
       } animate-pulse`}
     >
       {/* 顶栏骨架 */}
-      <div className={`mb-5 h-11 rounded-2xl border backdrop-blur-xl ${card}`} />
+      <div className={`mb-5 h-11 rounded-2xl border md:backdrop-blur-sm ${card}`} />
 
       {/* 五大小组件骨架 */}
       <div className={isDesktop ? 'grid grid-cols-12 gap-5' : 'grid grid-cols-2 gap-3.5'}>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Check,
   CheckCircle2,
@@ -40,15 +40,88 @@ interface CategoryDeleteResponse {
   movedTo: string | null;
 }
 
-export function BucketApp({ isDark, showToast }: BucketAppProps) {
+interface BucketAddFormProps {
+  categories: BucketCategoryItem[];
+  selectedCategory: string;
+  onSelectCategory: (name: string) => void;
+  onSubmitItem: (category: string, title: string) => Promise<boolean>;
+  selectStyle: string;
+  inputStyle: string;
+  muted: string;
+}
+
+const BucketAddForm = memo(function BucketAddForm({
+  categories,
+  selectedCategory,
+  onSelectCategory,
+  onSubmitItem,
+  selectStyle,
+  inputStyle,
+  muted
+}: BucketAddFormProps) {
+  const [title, setTitle] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = title.trim();
+    if (!trimmed || !selectedCategory || submitting) return;
+    setSubmitting(true);
+    try {
+      const ok = await onSubmitItem(selectedCategory, trimmed);
+      if (ok) {
+        setTitle('');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="flex flex-wrap sm:flex-nowrap gap-2">
+      <div className="relative inline-flex items-center shrink-0">
+        <select
+          value={selectedCategory}
+          onChange={(e) => onSelectCategory(e.target.value)}
+          aria-label="选择清单类别"
+          className={`appearance-none text-xs pl-3.5 pr-8 py-2 rounded-full border outline-none cursor-pointer transition-colors ${selectStyle}`}
+        >
+          {categories.map((cat) => (
+            <option key={cat.id} value={cat.name}>
+              {cat.name}
+            </option>
+          ))}
+        </select>
+        <ChevronDown
+          className={`w-3.5 h-3.5 pointer-events-none absolute right-2.5 ${muted}`}
+          aria-hidden="true"
+        />
+      </div>
+      <input
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        placeholder="写下一个想一起做的事…"
+        maxLength={120}
+        className={`flex-1 min-w-[160px] text-xs px-3.5 py-2 rounded-full border outline-none ${inputStyle}`}
+      />
+      <button
+        type="submit"
+        disabled={submitting || !title.trim() || !selectedCategory}
+        className="px-4 py-2 rounded-full bg-gradient-to-r from-[#F43F5E] to-[#EC4899] text-white text-xs font-semibold active:scale-95 transition-transform disabled:opacity-60 shadow-xs"
+      >
+        添加
+      </button>
+    </form>
+  );
+});
+
+export const BucketApp = memo(function BucketApp({ isDark, showToast }: BucketAppProps) {
   const [categories, setCategories] = useState<BucketCategoryItem[]>([]);
   const [items, setItems] = useState<BucketItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [category, setCategory] = useState<string>('全部');
-  const [newTitle, setNewTitle] = useState('');
   const [newCat, setNewCat] = useState<string>('');
-  const [submitting, setSubmitting] = useState(false);
   const [rippleId, setRippleId] = useState<string | null>(null);
 
   // 清单主体管理状态
@@ -151,28 +224,26 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
     }
   };
 
-  const handleAdd = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = newTitle.trim();
-    if (!trimmed || !newCat || submitting) return;
-    setSubmitting(true);
-    try {
-      const created = await apiFetch<BucketItem>('/api/bucket', {
-        method: 'POST',
-        body: JSON.stringify({
-          category: newCat,
-          title: trimmed
-        })
-      });
-      setItems((prev) => [created, ...prev]);
-      setNewTitle('');
-      showToast('已加入情侣清单');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '添加失败');
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  const handleAddItem = useCallback(
+    async (targetCat: string, trimmedTitle: string): Promise<boolean> => {
+      try {
+        const created = await apiFetch<BucketItem>('/api/bucket', {
+          method: 'POST',
+          body: JSON.stringify({
+            category: targetCat,
+            title: trimmedTitle
+          })
+        });
+        setItems((prev) => [created, ...prev]);
+        showToast('已加入情侣清单');
+        return true;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '添加失败');
+        return false;
+      }
+    },
+    [showToast]
+  );
 
   const startEditItem = (e: React.MouseEvent, item: BucketItem) => {
     e.stopPropagation();
@@ -759,40 +830,15 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
           </button>
         </div>
       ) : (
-        <form onSubmit={handleAdd} className="flex flex-wrap sm:flex-nowrap gap-2">
-          <div className="relative inline-flex items-center shrink-0">
-            <select
-              value={newCat}
-              onChange={(e) => setNewCat(e.target.value)}
-              aria-label="选择清单类别"
-              className={`appearance-none text-xs pl-3.5 pr-8 py-2 rounded-full border outline-none cursor-pointer transition-colors ${selectStyle}`}
-            >
-              {categories.map((cat) => (
-                <option key={cat.id} value={cat.name}>
-                  {cat.name}
-                </option>
-              ))}
-            </select>
-            <ChevronDown
-              className={`w-3.5 h-3.5 pointer-events-none absolute right-2.5 ${muted}`}
-              aria-hidden="true"
-            />
-          </div>
-          <input
-            value={newTitle}
-            onChange={(e) => setNewTitle(e.target.value)}
-            placeholder="写下一个想一起做的事…"
-            maxLength={120}
-            className={`flex-1 min-w-[160px] text-xs px-3.5 py-2 rounded-full border outline-none ${inputStyle}`}
-          />
-          <button
-            type="submit"
-            disabled={submitting || !newTitle.trim() || !newCat}
-            className="px-4 py-2 rounded-full bg-gradient-to-r from-[#F43F5E] to-[#EC4899] text-white text-xs font-semibold active:scale-95 transition-transform disabled:opacity-60 shadow-xs"
-          >
-            添加
-          </button>
-        </form>
+        <BucketAddForm
+          categories={categories}
+          selectedCategory={newCat}
+          onSelectCategory={setNewCat}
+          onSubmitItem={handleAddItem}
+          selectStyle={selectStyle}
+          inputStyle={inputStyle}
+          muted={muted}
+        />
       )}
 
       {loading ? (
@@ -892,7 +938,7 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
                     void toggleItem(item);
                   }
                 }}
-                className={`bucket-row-opt w-full rounded-[18px] border border-dashed px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-all active:scale-[0.99] cursor-pointer group ${cardStyle}`}
+                className={`bucket-row-opt w-full rounded-[18px] border border-dashed px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors active:scale-[0.99] cursor-pointer group ${cardStyle}`}
               >
                 <div className="flex items-center gap-3 min-w-0 flex-1">
                   <div className="relative flex items-center justify-center shrink-0">
@@ -995,4 +1041,4 @@ export function BucketApp({ isDark, showToast }: BucketAppProps) {
       )}
     </div>
   );
-}
+});

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 
 interface RollingDigitProps {
   digit: number;
@@ -9,7 +9,7 @@ interface RollingDigitProps {
  * 严格采用固定容器尺寸 + 绝对定位居中 + 单步滚入/滚出 Keyframe 动画，
  * 避免多格长条 translateY 偏移累积与基线错位。
  */
-export function RollingDigit({ digit }: RollingDigitProps) {
+export const RollingDigit = memo(function RollingDigit({ digit }: RollingDigitProps) {
   const safeDigit = Number.isFinite(digit) ? Math.min(9, Math.max(0, digit)) : 0;
   const [display, setDisplay] = useState<{
     curr: number;
@@ -67,7 +67,7 @@ export function RollingDigit({ digit }: RollingDigitProps) {
       </span>
     </span>
   );
-}
+});
 
 interface RollingTwoDigitProps {
   value: number;
@@ -78,7 +78,11 @@ interface RollingTwoDigitProps {
 /**
  * 滚动数字组合组件（默认两位补零，可选自然位数）
  */
-export function RollingTwoDigit({ value, className = '', padZero = true }: RollingTwoDigitProps) {
+export const RollingTwoDigit = memo(function RollingTwoDigit({
+  value,
+  className = '',
+  padZero = true
+}: RollingTwoDigitProps) {
   const raw = String(Math.max(0, Math.floor(value || 0)));
   const str = padZero ? raw.padStart(2, '0') : raw;
   return (
@@ -88,4 +92,4 @@ export function RollingTwoDigit({ value, className = '', padZero = true }: Rolli
       ))}
     </span>
   );
-}
+});
