@@ -129,4 +129,26 @@ describe('overlayHistory Android/browser Back navigation stack', () => {
     assert.equal(fake.controller.getStackDepth(), 0);
     assert.equal(fake.getIndex(), 0);
   });
+
+  it('handles pushState throwing gracefully without leaving stale state', () => {
+    const microtasks: Array<() => void> = [];
+    let goCalled = 0;
+    const ctrl = createOverlayBackController({
+      getState: () => null,
+      pushState: () => {
+        throw new Error('blocked');
+      },
+      go: () => {
+        goCalled += 1;
+      },
+      scheduleMicrotask: (fn) => microtasks.push(fn)
+    });
+
+    const unreg = ctrl.register(() => {});
+    assert.equal(ctrl.getStackDepth(), 1);
+    unreg();
+    while (microtasks.length > 0) microtasks.shift()!();
+    assert.equal(ctrl.getStackDepth(), 0);
+    assert.equal(goCalled, 0);
+  });
 });

@@ -85,7 +85,7 @@ function formatFileKind(mimeType: string, mediaType: 'photo' | 'video'): string 
 const MEDIA_STALL_FALLBACK_MS = 6_000;
 const MEDIA_FINAL_TIMEOUT_MS = 10_000;
 
-function GalleryThumbImage({
+const GalleryThumbImage = memo(function GalleryThumbImage({
   item,
   alt,
   eager
@@ -143,6 +143,13 @@ function GalleryThumbImage({
   }, [item.id, src, loaded, failed, idx, candidates.length]);
 
   if (!src || failed) {
+    if (item.mediaType === 'video') {
+      return (
+        <div className="w-full h-full bg-gradient-to-br from-rose-400/80 via-pink-500/75 to-fuchsia-600/80 flex items-center justify-center text-white">
+          <Film className="w-7 h-7 opacity-90" aria-hidden="true" />
+        </div>
+      );
+    }
     return (
       <div className="w-full h-full bg-rose-100/70 dark:bg-white/8 flex flex-col items-center justify-center gap-1 text-[#9A6F80] dark:text-pink-200/70">
         <AlertCircle className="w-5 h-5 opacity-75" />
@@ -170,10 +177,10 @@ function GalleryThumbImage({
           setFailed(true);
         }
       }}
-      className="w-full h-full object-cover object-[50%_22%] group-hover:scale-[1.03] transition-transform duration-300"
+      className="w-full h-full object-cover object-[50%_22%] sm:group-hover:scale-[1.03] sm:transition-transform sm:duration-300"
     />
   );
-}
+});
 
 function LightboxMediaStage({ item, alt }: { item: GalleryItem; alt: string }) {
   const [photoIdx, setPhotoIdx] = useState(0);
@@ -1047,7 +1054,7 @@ export const GalleryApp = memo(function GalleryApp({
           type="button"
           disabled={Boolean(uploadBatch)}
           onClick={handleToggleUploadPanel}
-          className={`px-3.5 py-1.5 rounded-full bg-gradient-to-r from-rose-500 to-pink-500 text-white text-xs font-semibold flex items-center gap-1.5 active:scale-95 transition-transform shadow-sm disabled:opacity-65 ${
+          className={`px-3.5 py-1.5 rounded-full bg-[#F43F5E] bg-gradient-to-r from-rose-500 to-pink-500 text-white text-xs font-semibold flex items-center gap-1.5 active:scale-95 transition-transform shadow-sm disabled:opacity-65 ${
             uploadPanelOpen ? 'ring-2 ring-rose-300/60' : ''
           }`}
         >
@@ -1261,7 +1268,7 @@ export const GalleryApp = memo(function GalleryApp({
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-2.5 sm:gap-x-3 gap-y-1.5 sm:gap-y-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-2.5 gap-y-1.5 sm:gap-x-3 sm:gap-y-2 pt-0.5">
             {items.map((item, idx) => {
               const caption = formatPhotoDisplayTitle(item.title, {
                 location: item.location,
@@ -1269,15 +1276,12 @@ export const GalleryApp = memo(function GalleryApp({
                 isVideo: item.mediaType === 'video'
               });
               return (
-                <div
-                  key={item.id}
-                  className="pt-1.5 [content-visibility:auto] [contain-intrinsic-size:auto_196px]"
-                >
+                <div key={item.id} className="gallery-card-opt pt-1.5 pb-1 px-0.5">
                   <button
                     type="button"
                     onClick={() => setSelectedItem(item)}
                     aria-label={`查看${item.mediaType === 'video' ? '视频' : '照片'}：${caption.text}（${item.takenDate}）`}
-                    className={`group relative rounded-[20px] border p-1.5 block w-full text-left cursor-pointer transition-transform hover:-translate-y-0.5 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
+                    className={`group relative rounded-[20px] border p-1.5 block w-full text-left cursor-pointer transition-transform duration-150 sm:hover:-translate-y-0.5 active:scale-[0.97] touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
                       isDark ? 'journal-polaroid-dark' : 'journal-polaroid-light'
                     }`}
                   >
@@ -1287,9 +1291,9 @@ export const GalleryApp = memo(function GalleryApp({
                       } !w-9 !h-2 !px-0 !-top-1`}
                       aria-hidden="true"
                     />
-                    <div className="relative aspect-square w-full rounded-[14px] overflow-hidden bg-rose-50/60 dark:bg-black/25">
+                    <div className="relative aspect-square w-full rounded-[14px] overflow-hidden bg-rose-50/75 dark:bg-black/25">
                       {item.thumbUrl || item.mediaType === 'photo' ? (
-                        <GalleryThumbImage item={item} alt={caption.text} eager={idx < 6} />
+                        <GalleryThumbImage item={item} alt={caption.text} eager={idx < 4} />
                       ) : (
                         <div className="w-full h-full bg-gradient-to-br from-rose-400/80 via-pink-500/75 to-fuchsia-600/80 flex items-center justify-center text-white">
                           <Film className="w-7 h-7 opacity-90" aria-hidden="true" />

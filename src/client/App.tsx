@@ -294,19 +294,26 @@ export default function App() {
     });
   }, [showToast]);
 
-  // 响应式断点与每秒全局时钟
+  // 响应式断点与全局时钟（移动端被全屏应用弹窗或任意全屏大图覆盖时暂停 1s 刷屏，减少底层时钟动画与整树重绘）
+  const pauseMobileClockTick =
+    (!isDesktop && Boolean(activeApp) && activeApp !== 'journal') || anyLightboxOpen;
+
   useEffect(() => {
     const onResize = () => setIsDesktop(window.innerWidth >= 768);
     onResize();
     window.addEventListener('resize', onResize);
-
-    const timer = window.setInterval(() => setNowDate(new Date()), 1000);
     return () => {
       window.removeEventListener('resize', onResize);
-      window.clearInterval(timer);
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (pauseMobileClockTick) return;
+    setNowDate(new Date());
+    const timer = window.setInterval(() => setNowDate(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, [pauseMobileClockTick]);
 
   const fetchBootstrap = useCallback(async (opts?: { silent?: boolean }) => {
     const silent = Boolean(opts?.silent);
@@ -1098,7 +1105,7 @@ export default function App() {
   const closeAppModal = useCallback(() => {
     setActiveApp(null);
     setNestedLightboxOpen(false);
-    void fetchBootstrap();
+    void fetchBootstrap({ silent: true });
   }, [fetchBootstrap]);
 
   const handleCloseSelectedPolaroid = useCallback(() => {
@@ -1450,7 +1457,7 @@ export default function App() {
       {liquidBgEnabled && !showSplash && (
         <LiquidSakuraBackground
           isDark={isDark}
-          paused={Boolean(anyLightboxOpen || (!isDesktop && activeApp))}
+          paused={Boolean(activeApp || anyLightboxOpen)}
         />
       )}
 
@@ -1511,6 +1518,7 @@ export default function App() {
             anyLightboxOpen ? 'invisible pointer-events-none' : ''
           }`}
         >
+          <div className={activeApp || anyLightboxOpen ? 'sakura-underlay-paused' : undefined}>
           <header className="mb-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2 px-1">
               <button
@@ -1625,12 +1633,13 @@ export default function App() {
               })}
             </div>
           </nav>
+          </div>
 
-          {/* 移动端 iOS 底部滑出圆角 Sheet（纯不透明底 + 去除嵌套 backdrop-blur，避免 Android WebView GPU 合成层耗尽裁切） */}
+          {/* 移动端 iOS 底部滑出圆角 Sheet（纯不透明底 + 去除嵌套 backdrop-blur，防止 Android WebView GPU 瓦片显存耗尽与裁切） */}
           {activeApp && (
             <div
               onClick={closeAppModal}
-              className="fixed inset-0 z-40 flex flex-col justify-end bg-black/38 overscroll-none"
+              className="fixed inset-0 z-40 flex flex-col justify-end bg-[#1A0D16]/34 overscroll-none"
             >
               <div
                 role="dialog"
@@ -1644,14 +1653,18 @@ export default function App() {
                 }`}
               >
                 <div
-                  className={`pt-2.5 pb-2.5 px-5 flex flex-col items-center border-b border-dashed ${
+                  className={`shrink-0 relative z-20 pt-1.5 pb-2.5 px-5 flex flex-col items-center border-b border-dashed ${
                     isDark ? 'border-pink-200/15' : 'border-[#EFC3D3]'
                   }`}
                 >
-                  <div
+                  <button
+                    type="button"
                     onClick={closeAppModal}
-                    className="w-10 h-1 rounded-full bg-rose-300/60 mb-2.5 cursor-pointer"
-                  />
+                    aria-label="收起窗口"
+                    className="w-24 py-1.5 mb-1 flex items-center justify-center cursor-pointer touch-manipulation"
+                  >
+                    <span className="w-10 h-1 rounded-full bg-rose-300/65" aria-hidden="true" />
+                  </button>
                   <div className="w-full flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       {activeAppMeta && (
@@ -1670,8 +1683,8 @@ export default function App() {
                       onClick={closeAppModal}
                       aria-label="关闭窗口"
                       title="关闭窗口"
-                      className={`w-7 h-7 rounded-full flex items-center justify-center active:scale-90 transition-transform ${
-                        isDark ? 'bg-white/10 text-pink-100' : 'bg-rose-100/80 text-rose-600'
+                      className={`w-8 h-8 rounded-full flex items-center justify-center active:scale-90 transition-transform touch-manipulation ${
+                        isDark ? 'bg-white/12 text-pink-100' : 'bg-rose-100/85 text-rose-600'
                       }`}
                     >
                       <X className="w-4 h-4" />
@@ -1708,6 +1721,7 @@ export default function App() {
             anyLightboxOpen ? 'invisible pointer-events-none' : ''
           }`}
         >
+          <div className={activeApp || anyLightboxOpen ? 'sakura-underlay-paused' : undefined}>
           <header
             className={`mb-5 min-h-[60px] py-2 px-4 rounded-2xl backdrop-blur-md border flex items-center justify-between gap-3 text-xs relative ${
               isDark
@@ -1878,11 +1892,12 @@ export default function App() {
 
           {/* Section 4: 拍立得手账手帖 · 近期闪光碎片 */}
           {renderPolaroidSection()}
+          </div>
 
           {activeApp && (
             <div
               onClick={closeAppModal}
-              className="fixed inset-0 z-40 bg-black/24 backdrop-blur-[3px] flex items-center justify-center p-5 pb-20"
+              className="fixed inset-0 z-40 bg-[#1A0D16]/26 flex items-center justify-center p-5 pb-20"
             >
               <div
                 role="dialog"

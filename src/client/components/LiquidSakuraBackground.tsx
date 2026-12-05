@@ -684,8 +684,8 @@ export function LiquidSakuraBackground({ isDark, paused = false }: LiquidSakuraB
 
     syncPauseRef.current = () => {
       if (pausedRef.current) {
-        stopLoop();
         activePointers.clear();
+        stopLoop();
       } else {
         startLoop();
       }
@@ -701,7 +701,11 @@ export function LiquidSakuraBackground({ isDark, paused = false }: LiquidSakuraB
       waveSim.texAllocated = false;
       waveSim.dirtyTex = true;
       resize();
-      startLoop();
+      if (pausedRef.current) {
+        drawFrame();
+      } else {
+        startLoop();
+      }
       if (!disposed) setCanvasReady(true);
       return true;
     };

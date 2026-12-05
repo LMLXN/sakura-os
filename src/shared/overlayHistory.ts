@@ -28,7 +28,11 @@ export function createOverlayBackController(port: HistoryPort) {
       const currentDepth = getOverlayDepth(port.getState());
       const excess = currentDepth - stack.length;
       if (excess > 0) {
-        port.go(-excess);
+        try {
+          port.go(-excess);
+        } catch {
+          // ignore restricted history environments
+        }
       }
     });
   };
@@ -45,10 +49,14 @@ export function createOverlayBackController(port: HistoryPort) {
           currentState && typeof currentState === 'object'
             ? (currentState as Record<string, unknown>)
             : {};
-        port.pushState({
-          ...baseState,
-          [OVERLAY_DEPTH_KEY]: stack.length
-        });
+        try {
+          port.pushState({
+            ...baseState,
+            [OVERLAY_DEPTH_KEY]: stack.length
+          });
+        } catch {
+          // ignore restricted history environments
+        }
       }
 
       return () => {

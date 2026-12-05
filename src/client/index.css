@@ -484,6 +484,9 @@
 .modal-scroll {
   scrollbar-width: thin;
   scrollbar-color: rgba(222, 43, 84, 0.26) transparent;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
 }
 .modal-scroll::-webkit-scrollbar {
   width: 11px;
@@ -521,6 +524,18 @@
 .bucket-row-opt {
   content-visibility: auto;
   contain-intrinsic-size: auto 56px;
+}
+
+.gallery-card-opt {
+  contain: layout style;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 192px;
+}
+
+/* 弹窗开启期间暂停底层首页卡片毛玻璃合成，防止 Android WebView 嵌套 backdrop-filter 导致瓦片显存耗尽与卡死 */
+.sakura-underlay-paused,
+.sakura-underlay-paused * {
+  backdrop-filter: none !important;
 }
 
 @keyframes sakuraPetalFall {
