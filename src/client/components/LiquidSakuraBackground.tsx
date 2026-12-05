@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 interface LiquidSakuraBackgroundProps {
   isDark: boolean;
+  paused?: boolean;
 }
 
 interface PearlPalette {
@@ -481,11 +482,18 @@ function encodeWaveTexture(sim: WaveSim): void {
   }
 }
 
-export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) {
+export function LiquidSakuraBackground({ isDark, paused = false }: LiquidSakuraBackgroundProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const isDarkRef = useRef(isDark);
   isDarkRef.current = isDark;
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const syncPauseRef = useRef<(() => void) | null>(null);
   const [canvasReady, setCanvasReady] = useState(false);
+
+  useEffect(() => {
+    syncPauseRef.current?.();
+  }, [paused]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -645,7 +653,7 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
 
     const step = (now: number) => {
       rafId = 0;
-      if (disposed || !isVisible || contextLost || !res) return;
+      if (disposed || !isVisible || pausedRef.current || contextLost || !res) return;
 
       const dt = clamp((now - lastNow) / 1000, 0.001, 0.05);
       lastNow = now;
@@ -666,12 +674,21 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
     };
 
     const startLoop = () => {
-      if (disposed || !res || contextLost || !isVisible) return;
+      if (disposed || !res || contextLost || !isVisible || pausedRef.current) return;
       stopLoop();
       lastNow = performance.now();
       simAccum = 0;
       drawFrame();
       rafId = requestAnimationFrame(step);
+    };
+
+    syncPauseRef.current = () => {
+      if (pausedRef.current) {
+        stopLoop();
+        activePointers.clear();
+      } else {
+        startLoop();
+      }
     };
 
     const setup = () => {
@@ -699,6 +716,7 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
     };
 
     const handlePointerMove = (ev: PointerEvent) => {
+      if (pausedRef.current || !isVisible) return;
       const [gx, gy] = toGridCoord(ev.clientX, ev.clientY);
       const prev = activePointers.get(ev.pointerId);
       if (!prev) {
@@ -734,6 +752,7 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
     };
 
     const handlePointerDown = (ev: PointerEvent) => {
+      if (pausedRef.current || !isVisible) return;
       const [gx, gy] = toGridCoord(ev.clientX, ev.clientY);
       activePointers.set(ev.pointerId, { gx, gy });
       // 轻点水面：注入一次轻柔细腻的点波，向外荡开清透涟漪
@@ -801,6 +820,7 @@ export function LiquidSakuraBackground({ isDark }: LiquidSakuraBackgroundProps) 
 
     return () => {
       disposed = true;
+      syncPauseRef.current = null;
       stopLoop();
       resizeObserver?.disconnect();
       canvas.removeEventListener('webglcontextlost', handleContextLost);

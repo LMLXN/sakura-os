@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Calendar, Clock, Edit3, Heart, X } from 'lucide-react';
 import { RollingTwoDigit } from '../RollingClock';
 import {
@@ -6,6 +7,7 @@ import {
   computeElapsedDuration,
   computeMilestoneProgress
 } from '../../lib/calendar';
+import { lockBodyScroll, registerOverlayBack } from '../../lib/overlayBack';
 import type { AnniversaryConfig } from '../../types';
 
 export type LoveClockDisplayMode = 'days' | 'calendar';
@@ -48,6 +50,24 @@ export function LoveClockWidget({
   const [draft, setDraft] = useState<AnniversaryConfig>(anniversary);
   const [saving, setSaving] = useState(false);
   const [displayMode, setDisplayMode] = useState<LoveClockDisplayMode>(loadInitialClockMode);
+
+  useEffect(() => {
+    if (!editing) return;
+    const releaseScroll = lockBodyScroll();
+    const unregisterBack = registerOverlayBack(() => setEditing(false));
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setEditing(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      unregisterBack();
+      releaseScroll();
+    };
+  }, [editing]);
 
   const glassCard = isDark ? 'journal-card-dark' : 'journal-card-light';
   const mutedText = isDark ? 'text-pink-200/65' : 'text-[#7D5C6B]';
@@ -344,19 +364,21 @@ export function LoveClockWidget({
         </div>
       </div>
 
-      {/* 恋爱时钟编辑弹窗 */}
-      {editing && (
-        <div
-          onClick={() => setEditing(false)}
-          className="fixed inset-0 z-[60] bg-black/35 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
-        >
+      {/* 恋爱时钟编辑弹窗（Portal 至 body，脱离卡片 backdrop-blur 包含块） */}
+      {editing &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="自定义恋爱时钟与纪念日"
-            onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-sm rounded-[28px] border p-5 shadow-2xl backdrop-blur-2xl ${glassCard}`}
+            onClick={() => setEditing(false)}
+            className="fixed inset-0 z-[60] bg-black/42 flex items-center justify-center p-4 overscroll-none"
           >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="自定义恋爱时钟与纪念日"
+              onClick={(e) => e.stopPropagation()}
+              className={`w-full max-w-sm rounded-[28px] border p-5 shadow-2xl ${glassCard}`}
+            >
             <div className="flex items-center justify-between mb-3.5">
               <h3 className="font-journal-display text-sm font-bold flex items-center gap-1.5">
                 <Calendar className="w-4 h-4 text-rose-500" />
@@ -521,7 +543,8 @@ export function LoveClockWidget({
               </button>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );

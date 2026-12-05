@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Edit3, Pencil, Plus, RotateCcw, Smile, Trash2, X } from 'lucide-react';
 import { formatRelativeTime } from '../../lib/calendar';
+import { registerOverlayBack } from '../../lib/overlayBack';
 import { UserAvatar } from '../UserAvatar';
 import type { MoodEntry, MoodPresetItem, UserId, UserProfile } from '../../types';
 
@@ -83,6 +84,7 @@ export function MoodWidget({
   useEffect(() => {
     if (!pickerOpen) return;
     updatePopoverPosition();
+    const unregisterBack = registerOverlayBack(closePicker);
     const onRelayout = () => updatePopoverPosition();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closePicker();
@@ -91,6 +93,7 @@ export function MoodWidget({
     window.addEventListener('scroll', onRelayout, true);
     window.addEventListener('keydown', onKeyDown);
     return () => {
+      unregisterBack();
       window.removeEventListener('resize', onRelayout);
       window.removeEventListener('scroll', onRelayout, true);
       window.removeEventListener('keydown', onKeyDown);
@@ -377,7 +380,7 @@ export function MoodWidget({
                 left: `${popoverStyle.left}px`,
                 width: `${popoverStyle.width}px`
               }}
-              className={`fixed z-[70] p-3.5 rounded-[24px] border backdrop-blur-2xl shadow-2xl animate-fade-in ${
+              className={`fixed z-[70] p-3.5 rounded-[24px] border shadow-2xl animate-fade-in ${
                 isDark ? 'journal-card-dark' : 'journal-card-light'
               }`}
             >
