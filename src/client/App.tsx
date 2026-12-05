@@ -18,6 +18,7 @@ import {
   isWatermarkAtLeast,
   mergeMomentsWatermark
 } from '../shared/momentsUnread';
+import { createModalHistoryController } from '../shared/modalHistory';
 import {
   ApiError,
   apiFetch,
@@ -228,6 +229,13 @@ export default function App() {
   const syncedMomentsWatermarkRef = useRef<MomentsReadWatermark | null>(null);
   const momentsUnreadRef = useRef<number>(0);
   const lastBgBootstrapAtRef = useRef<number>(0);
+  const modalHistoryRef = useRef<ReturnType<typeof createModalHistoryController> | null>(null);
+  if (!modalHistoryRef.current && typeof window !== 'undefined') {
+    modalHistoryRef.current = createModalHistoryController({
+      pushState: (state) => window.history.pushState(state, ''),
+      back: () => window.history.back()
+    });
+  }
 
   useEffect(() => {
     activeAppRef.current = activeApp;
@@ -285,19 +293,25 @@ export default function App() {
     });
   }, [showToast]);
 
-  // 响应式断点与每秒全局时钟
+  // 响应式断点与全局时钟（移动端被全屏应用弹窗覆盖时暂停 1s 刷屏，减少底层时钟动画与整树重绘）
+  const pauseMobileClockTick = !isDesktop && Boolean(activeApp) && activeApp !== 'journal';
+
   useEffect(() => {
     const onResize = () => setIsDesktop(window.innerWidth >= 768);
     onResize();
     window.addEventListener('resize', onResize);
-
-    const timer = window.setInterval(() => setNowDate(new Date()), 1000);
     return () => {
       window.removeEventListener('resize', onResize);
-      window.clearInterval(timer);
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (pauseMobileClockTick) return;
+    setNowDate(new Date());
+    const timer = window.setInterval(() => setNowDate(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, [pauseMobileClockTick]);
 
   const fetchBootstrap = useCallback(async (opts?: { silent?: boolean }) => {
     const silent = Boolean(opts?.silent);
@@ -1087,7 +1101,23 @@ export default function App() {
 
   const closeAppModal = useCallback(() => {
     setActiveApp(null);
-    void fetchBootstrap();
+    void fetchBootstrap({ silent: true });
+  }, [fetchBootstrap]);
+
+  // 同步应用弹窗与浏览器/Android 系统返回键历史栈，确保手机端按系统返回键直接关闭弹窗而非退回桌面
+  useEffect(() => {
+    modalHistoryRef.current?.syncModalOpen(Boolean(activeApp));
+  }, [activeApp]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (modalHistoryRef.current?.handlePopState()) {
+        setActiveApp(null);
+        void fetchBootstrap({ silent: true });
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
   }, [fetchBootstrap]);
 
   const handleDockAppClick = useCallback(
@@ -1411,7 +1441,9 @@ export default function App() {
           />
         )}
       </div>
-      {liquidBgEnabled && !showSplash && <LiquidSakuraBackground isDark={isDark} />}
+      {liquidBgEnabled && !showSplash && (
+        <LiquidSakuraBackground isDark={isDark} paused={Boolean(activeApp || selectedPolaroid)} />
+      )}
 
       {/* 桌面端外围手绘手账小涂鸦 */}
       <div className="hidden xl:block fixed top-14 left-8 text-[#EAA1B8]/65 text-lg pointer-events-none select-none z-0">
@@ -1466,6 +1498,7 @@ export default function App() {
         /* 视口 A: 移动端 PWA 主屏幕 (< 768px)                                  */
         /* ================================================================== */
         <main className="relative z-10 max-w-[520px] mx-auto min-h-screen flex flex-col px-4 pt-[calc(1rem+var(--safe-top))] pb-[calc(7rem+var(--safe-bottom))]">
+          <div className={activeApp || selectedPolaroid ? 'sakura-underlay-paused' : undefined}>
           <header className="mb-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2 px-1">
               <button
@@ -1580,12 +1613,13 @@ export default function App() {
               })}
             </div>
           </nav>
+          </div>
 
-          {/* 移动端 iOS 底部滑出圆角 Sheet */}
+          {/* 移动端 iOS 底部滑出圆角 Sheet（移除嵌套 backdrop-blur 防止 Android WebView GPU 瓦片显存耗尽） */}
           {activeApp && (
             <div
               onClick={closeAppModal}
-              className="fixed inset-0 z-40 flex flex-col justify-end bg-black/28 backdrop-blur-[2px]"
+              className="fixed inset-0 z-40 flex flex-col justify-end bg-[#1A0D16]/34"
             >
               <div
                 role="dialog"
@@ -1594,19 +1628,23 @@ export default function App() {
                 onClick={(e) => e.stopPropagation()}
                 className={`h-[88vh] max-h-[calc(100dvh-var(--safe-top)-1rem)] w-full max-w-[520px] mx-auto rounded-t-[32px] flex flex-col overflow-hidden border-t shadow-2xl animate-sheet ${
                   isDark
-                    ? 'bg-[#281421]/96 border-pink-200/18'
-                    : 'bg-[#FFFBF6]/96 border-[#F4CEDB]'
-                } backdrop-blur-2xl`}
+                    ? 'bg-[#281421] border-pink-200/18'
+                    : 'bg-[#FFFBF6] border-[#F4CEDB]'
+                }`}
               >
                 <div
-                  className={`pt-2.5 pb-2.5 px-5 flex flex-col items-center border-b border-dashed ${
+                  className={`shrink-0 relative z-20 pt-1.5 pb-2.5 px-5 flex flex-col items-center border-b border-dashed ${
                     isDark ? 'border-pink-200/15' : 'border-[#EFC3D3]'
                   }`}
                 >
-                  <div
+                  <button
+                    type="button"
                     onClick={closeAppModal}
-                    className="w-10 h-1 rounded-full bg-rose-300/60 mb-2.5 cursor-pointer"
-                  />
+                    aria-label="收起窗口"
+                    className="w-24 py-1.5 mb-1 flex items-center justify-center cursor-pointer touch-manipulation"
+                  >
+                    <span className="w-10 h-1 rounded-full bg-rose-300/65" aria-hidden="true" />
+                  </button>
                   <div className="w-full flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       {activeAppMeta && (
@@ -1625,8 +1663,8 @@ export default function App() {
                       onClick={closeAppModal}
                       aria-label="关闭窗口"
                       title="关闭窗口"
-                      className={`w-7 h-7 rounded-full flex items-center justify-center active:scale-90 transition-transform ${
-                        isDark ? 'bg-white/10 text-pink-100' : 'bg-rose-100/80 text-rose-600'
+                      className={`w-8 h-8 rounded-full flex items-center justify-center active:scale-90 transition-transform touch-manipulation ${
+                        isDark ? 'bg-white/12 text-pink-100' : 'bg-rose-100/85 text-rose-600'
                       }`}
                     >
                       <X className="w-4 h-4" />
@@ -1659,6 +1697,7 @@ export default function App() {
         /* 视口 B: macOS 桌面端 (>= 768px) — Variant 2 手作胶带手账布局           */
         /* ================================================================== */
         <main className="relative z-10 max-w-6xl mx-auto px-5 pb-28 pt-3.5">
+          <div className={activeApp || selectedPolaroid ? 'sakura-underlay-paused' : undefined}>
           <header
             className={`mb-5 min-h-[60px] py-2 px-4 rounded-2xl backdrop-blur-md border flex items-center justify-between gap-3 text-xs relative ${
               isDark
@@ -1829,21 +1868,22 @@ export default function App() {
 
           {/* Section 4: 拍立得手账手帖 · 近期闪光碎片 */}
           {renderPolaroidSection()}
+          </div>
 
           {activeApp && (
             <div
               onClick={closeAppModal}
-              className="fixed inset-0 z-40 bg-black/24 backdrop-blur-[3px] flex items-center justify-center p-5 pb-20"
+              className="fixed inset-0 z-40 bg-[#1A0D16]/26 flex items-center justify-center p-5 pb-20"
             >
               <div
                 role="dialog"
                 aria-modal="true"
                 aria-label={activeAppMeta?.label ?? '应用窗口'}
                 onClick={(e) => e.stopPropagation()}
-                className={`w-full max-w-3xl h-[min(78vh,680px)] max-h-[calc(100vh-112px)] rounded-[28px] border shadow-2xl flex flex-col overflow-hidden animate-sheet backdrop-blur-2xl ${
+                className={`w-full max-w-3xl h-[min(78vh,680px)] max-h-[calc(100vh-112px)] rounded-[28px] border shadow-2xl flex flex-col overflow-hidden animate-sheet ${
                   isDark
-                    ? 'bg-[#281421]/95 border-pink-200/20'
-                    : 'bg-[#FFFBF6]/95 border-[#F4CEDB]'
+                    ? 'bg-[#281421]/[0.98] border-pink-200/20'
+                    : 'bg-[#FFFBF6]/[0.98] border-[#F4CEDB]'
                 }`}
               >
                 <div
